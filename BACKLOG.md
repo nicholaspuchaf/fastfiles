@@ -168,9 +168,12 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 - [ ] **Portabilidade**. Validar em Windows e macOS a descoberta dos leitores opcionais, caminhos Unicode, ausência de ferramentas e encerramento dos processos. Adaptar monitoramento, lixeira, volumes e demais APIs específicas do Linux.
 - [ ] **Estender a prévia rápida com Espaço** a arquivos compactados.
 - [ ] **Implementar painel lateral de prévia**. Já existe cache limitado de imagens. Validar invalidação após alteração externa e arquivos corrompidos ou muito grandes.
-- [ ] **Implementar navegação em ZIP, 7z, RAR, tar, tar.zst e ISO**. Documentar leitura, extração, edição e senha por formato. Testar arquivo criptografado, senha incorreta e formato somente leitura.
-- [ ] **Implementar extração segura**. Testar caminhos absolutos, segmentos ascendentes, links externos e expansão excessiva. Garantir que nenhum arquivo saia do destino escolhido.
-- [ ] **Implementar criação e edição de compactados** nos formatos compatíveis. Reabrir e verificar o conteúdo. Interromper a gravação e conferir o original.
+- [x] **Etapa 6 · Navegar e extrair** ZIP, 7Z, RAR, TAR, TAR.GZ, TAR.ZST e ISO 9660. As amostras em `tests/archives.zip` cobrem listagem, leitura e extração parcial dos sete formatos.
+- [x] **Extrair a seleção por arraste** para um destino no Rustfiles. Teste GPUI com ZIP e painel duplo.
+- [x] **Criar ZIP** com progresso, senha opcional e verificação antes de publicar. Cobrir Unicode, pastas vazias, senha incorreta, colisões e dados corrompidos.
+- [x] **Verificar a integridade sob demanda** e rejeitar caminhos absolutos, travessia, links, dispositivos e expansão acima dos limites. Testar limpeza após falhas.
+- [ ] **Ampliar compatibilidade** com 7Z e RAR protegidos, volumes múltiplos, outros métodos de compressão e edição de pacotes existentes. Validar o fluxo em Windows e macOS nativos.
+- [ ] **Integrar compactados à fila** com cancelamento, histórico e recuperação após interrupção. Medir primeira abertura e navegação em pacotes grandes.
 - [ ] **Validar personalização na paleta de comandos** com Ctrl+Shift+P e atalhos configuráveis. Reutilizar as ações da interface e detectar teclas duplicadas.
 - [ ] **Implementar etiquetas coloridas** com nomes e filtros. Testar persistência após renomear, mover e reiniciar.
 - [ ] **Completar renomeação em lote** com prévia, numeração e substituição. Testar colisões, troca de nomes entre dois arquivos e desfazer parcial.
