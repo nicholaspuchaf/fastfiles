@@ -1,4 +1,5 @@
 use super::*;
+use rustfiles::locale::tr;
 
 #[derive(Default)]
 pub(crate) struct Gestures {
@@ -41,15 +42,20 @@ impl Explorer {
             .border_b_1()
             .border_color(rgb(c.border));
         for (name, column, width, visible) in [
-            ("Nome", SortKey::Name, 0., true),
+            (tr("Nome"), SortKey::Name, 0., true),
             (
-                "Data de modificação",
+                tr("Data de modificação"),
                 SortKey::Modified,
                 widths.date,
                 self.layout.date,
             ),
-            ("Tipo", SortKey::Kind, widths.kind, self.layout.kind),
-            ("Tamanho", SortKey::Size, widths.size, !self.workspace.hide_sizes),
+            (tr("Tipo"), SortKey::Kind, widths.kind, self.layout.kind),
+            (
+                tr("Tamanho"),
+                SortKey::Size,
+                widths.size,
+                !self.workspace.hide_sizes,
+            ),
         ] {
             if !visible {
                 continue;

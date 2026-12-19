@@ -1,6 +1,7 @@
 // As abas continuam donas do histórico, da seleção e da rolagem. A divisão
 // apenas escolhe quais duas abas ficam visíveis e de que lado está o foco.
 use super::*;
+use rustfiles::locale::tr;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::Path;
@@ -160,7 +161,10 @@ impl Explorer {
         cx.spawn(async move |view, cx| {
             if let Err(error) = open.await {
                 let _ = view.update(cx, |app, cx| {
-                    app.message = format!("Falha ao abrir janela: {error}");
+                    app.message = rustfiles::localized!(
+                        "Falha ao abrir janela: {error}",
+                        "Could not open window: {error}"
+                    );
                     cx.notify();
                 });
             }
@@ -198,7 +202,7 @@ impl Explorer {
                     self.pages.push(page);
                     self.switch_tab(self.pages.len() - 1);
                 } else {
-                    self.message = "Nenhuma aba fechada".into();
+                    self.message = tr("Nenhuma aba fechada").into();
                 }
             }
             Action::Detach(index) if self.pages.len() > 1 && index < self.pages.len() => {
@@ -254,10 +258,9 @@ impl Session {
 
     fn restore(self, app: &mut Explorer) {
         if self.active >= self.pages.len()
-            || self
-                .pages
-                .iter()
-                .any(|p| !p.path.is_absolute() || p.path.as_os_str().as_encoded_bytes().contains(&0))
+            || self.pages.iter().any(|p| {
+                !p.path.is_absolute() || p.path.as_os_str().as_encoded_bytes().contains(&0)
+            })
         {
             return;
         }

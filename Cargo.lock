@@ -4663,7 +4663,6 @@ dependencies = [
 name = "rustfiles"
 version = "0.1.0"
 dependencies = [
- "async-channel",
  "chrono",
  "directories",
  "gpui",

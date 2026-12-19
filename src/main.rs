@@ -2,9 +2,12 @@ mod clipboard;
 mod commands;
 mod desktop;
 mod folder_size;
+mod productivity;
+mod transfers;
 mod volumes;
 mod watch;
 mod workspace;
+use rustfiles::locale::tr;
 use rustfiles::order::{self, SortKey};
 mod drag;
 mod selection;
@@ -83,6 +86,9 @@ enum Field {
 
 #[derive(Clone)]
 enum Action {
+    Language(rustfiles::locale::Language),
+    Jobs(transfers::Command),
+    Product(productivity::Command),
     Split,
     OtherPane,
     Reopen,
@@ -126,7 +132,12 @@ enum Action {
     Edit(Field),
 }
 
+struct InterfaceLanguage(rustfiles::locale::Language);
+impl Global for InterfaceLanguage {}
+
 struct Explorer {
+    jobs: transfers::Manager,
+    product: productivity::State,
     workspace: workspace::Workspace,
     gestures: ui::gestures::Gestures,
     volumes: Vec<volumes::Volume>,
@@ -181,8 +192,27 @@ impl Explorer {
         places.push(("Sistema".into(), "/".into()));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let prefs = preferences::Preferences::load();
+        let mut prefs = preferences::Preferences::load();
+        if let Some(current) = cx.try_global::<InterfaceLanguage>() {
+            prefs.language = current.0;
+        } else {
+            prefs.language.apply();
+            cx.set_global(InterfaceLanguage(prefs.language));
+        }
+        // Detached windows share the same preference. A later save from a
+        // different window must not overwrite the selected language.
+        cx.observe_global::<InterfaceLanguage>(|app, cx| {
+            app.prefs.language = cx.global::<InterfaceLanguage>().0;
+            app.menu = None;
+            app.message.clear();
+            app.jobs.notice.clear();
+            app.timing = app.pages[app.active].timing.label();
+            cx.notify();
+        })
+        .detach();
         let mut app = Self {
+            jobs: Default::default(),
+            product: Default::default(),
             workspace: Default::default(),
             gestures: Default::default(),
             volumes: Default::default(),
@@ -224,6 +254,26 @@ impl Explorer {
             && std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--screenshot"))
         {
             app.start_monitor(cx);
+            let owner = cx.weak_entity();
+            window.on_window_should_close(cx, move |_, cx| {
+                owner
+                    .update(cx, |app, cx| {
+                        if app.jobs.jobs.is_empty() {
+                            return true;
+                        }
+                        app.jobs.panel = transfers::Panel::Closed;
+                        app.jobs.collapsed = false;
+                        app.message =
+                            tr("Aguarde a conclusão ou cancele as transferências antes de fechar.")
+                                .into();
+                        cx.notify();
+                        false
+                    })
+                    .unwrap_or(true)
+            });
+            if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--bench-ui")) {
+                app.check_recovery(cx);
+            }
         }
         app
     }
@@ -281,6 +331,11 @@ impl Explorer {
 
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
         self.menu = None;
+        match action {
+            Action::Jobs(cmd) => return self.job_command(cmd, cx),
+            Action::Product(cmd) => return self.product_command(cmd, cx),
+            _ => {}
+        }
         if self.workspace_action(&action, cx) {
             return;
         }
@@ -294,6 +349,7 @@ impl Explorer {
             Action::Details
                 | Action::Properties
                 | Action::ToggleSidebar
+                | Action::Language(_)
                 | Action::Theme(_)
                 | Action::Grid(_)
                 | Action::Glass
@@ -305,6 +361,11 @@ impl Explorer {
                 Action::Details => self.prefs.details = !self.prefs.details,
                 Action::Properties => self.prefs.details = true,
                 Action::ToggleSidebar => self.prefs.collapsed = !self.prefs.collapsed,
+                Action::Language(language) => {
+                    self.prefs.language = language;
+                    language.apply();
+                    cx.set_global(InterfaceLanguage(language));
+                }
                 Action::Theme(theme) => {
                     self.prefs.theme = theme;
                     self.theme_override = None;
@@ -382,7 +443,7 @@ impl Explorer {
                 self.local_clipboard = false;
                 self.clipboard = None;
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                self.message = "Copiado para a área de transferência".into();
+                self.message = tr("Copiado para a área de transferência").into();
             }
             Action::Favorite(path) => self.toggle_favorite(path),
             Action::Sort(key) => {
@@ -460,7 +521,7 @@ impl Explorer {
         }
     }
 
-    fn key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
         let modifiers = stroke.modifiers;
@@ -477,6 +538,21 @@ impl Explorer {
         }
         if self.menu.is_some() {
             return self.menu_key(key, cx);
+        }
+        if self.editing.is_none()
+            && !self.product.open
+            && (key == "menu" || (modifiers.shift && key == "f10"))
+        {
+            return self.show_menu(window.mouse_position(), cx);
+        }
+        if key == "escape"
+            && !self.product.open
+            && !matches!(self.jobs.panel, transfers::Panel::Closed)
+        {
+            return self.job_command(transfers::Command::Close, cx);
+        }
+        if self.product_key(event, cx) {
+            return;
         }
         if modifiers.control && key == "h" && self.editing == Some(Field::Filter) {
             self.dispatch(Action::Hidden, cx);

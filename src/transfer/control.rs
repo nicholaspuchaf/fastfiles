@@ -1,5 +1,6 @@
 //! O worker dorme na variável de condição quando precisa de uma decisão.
 //! A interface só lê snapshots pequenos e nunca espera por uma operação de disco.
+use crate::locale::tr;
 use crate::operations::{Progress, Stage};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -139,7 +140,7 @@ impl Control {
                 .unwrap_or_default(),
             item: index + 1,
             count,
-            phase: "Preparando",
+            phase: tr("Preparando"),
             paused: state.status.paused,
             cancelled: state.status.cancelled,
             ..Default::default()
@@ -153,7 +154,7 @@ impl Control {
             state = self.0.wake.wait(state).unwrap_or_else(|e| e.into_inner());
         }
         if state.status.cancelled {
-            Err("Cancelado.".into())
+            Err(tr("Cancelado.").into())
         } else {
             Ok(())
         }
@@ -162,7 +163,7 @@ impl Control {
     pub(super) fn resolve(&self, target: &Path, can_replace: bool) -> Result<Choice, String> {
         let mut state = self.lock();
         if state.status.cancelled {
-            return Err("Cancelado.".into());
+            return Err(tr("Cancelado.").into());
         }
         if let Some(choice) = state.all {
             if choice != Choice::Replace || can_replace {
@@ -175,7 +176,7 @@ impl Control {
         });
         loop {
             if state.status.cancelled {
-                return Err("Cancelado.".into());
+                return Err(tr("Cancelado.").into());
             }
             if let Some(answer) = state.answer.take() {
                 return Ok(answer);
@@ -188,12 +189,12 @@ impl Control {
         self.wait()?;
         let mut state = self.lock();
         state.status.phase = match progress.stage {
-            Stage::Scanning => "Calculando tamanho",
-            Stage::Staging(_) => "Preparando",
-            Stage::Copying => "Copiando",
-            Stage::Verifying => "Verificando integridade",
-            Stage::Publishing | Stage::Published => "Finalizando",
-            Stage::RemovingSource(_) => "Concluindo movimento",
+            Stage::Scanning => tr("Calculando tamanho"),
+            Stage::Staging(_) => tr("Preparando"),
+            Stage::Copying => tr("Copiando"),
+            Stage::Verifying => tr("Verificando integridade"),
+            Stage::Publishing | Stage::Published => tr("Finalizando"),
+            Stage::RemovingSource(_) => tr("Concluindo movimento"),
         };
         state.status.bytes = progress.bytes;
         state.status.total = progress.total;

@@ -1,4 +1,3 @@
-
 use super::*;
 use std::os::unix::fs::symlink;
 
@@ -328,7 +327,10 @@ fn staging_replacement_does_not_redirect_writes_or_cleanup() {
         Ok(())
     });
     assert!(result.is_err());
-    assert_eq!(fs::read_to_string(replaced.join("keep")).unwrap(), "externo");
+    assert_eq!(
+        fs::read_to_string(replaced.join("keep")).unwrap(),
+        "externo"
+    );
     assert!(!replaced.join("item").exists());
     assert!(!target.exists());
 }

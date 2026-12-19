@@ -13,6 +13,12 @@ cargo run --release
 
 Para abrir uma pasta específica, use `cargo run --release -- /tmp`.
 
+## Idioma e menu rápido
+
+Em **Configurações → Idioma** escolha **Sistema**, **Português** ou **English**. Em inglês, abra **Settings → Language**. O padrão segue a primeira variável de ambiente preenchida entre `LC_ALL`, `LC_MESSAGES` e `LANG`. Localidades como `pt_BR.UTF-8` e `pt_PT` usam português. As demais usam inglês. A troca vale imediatamente nas janelas abertas e fica salva. Caminhos, conteúdo dos arquivos, registros anteriores e mensagens de programas externos preservam o texto original.
+
+Clique com o botão direito ou pressione **Shift+F10**. Com uma seleção, a faixa superior oferece Recortar, Copiar, Renomear e Excluir. Excluir pede confirmação antes de enviar à lixeira. Use ↑ e ↓ para percorrer as linhas e ← e → na faixa superior. Enter executa e Esc fecha. **Mais opções** abre a paleta. Na área vazia, o menu oferece ações da pasta.
+
 ## Navegação
 
 Use Ctrl+T e Ctrl+W para gerenciar abas, Ctrl+L para editar o caminho, Ctrl+F para filtrar a lista e F5 para atualizar. Alt+← e Alt+→ percorrem o histórico. Alt+↑ sobe um nível. Cada aba tem filtro, ordenação e visibilidade de ocultos próprios. Navegar para outra pasta limpa o filtro daquela aba. Duplo clique ou Enter abre o item selecionado. Os campos permitem digitar, apagar no fim e colar com Ctrl+V.
@@ -26,7 +32,7 @@ Use Ctrl+T e Ctrl+W para gerenciar abas, Ctrl+L para editar o caminho, Ctrl+F pa
 | Limpar seleção | Esc ou clique na área vazia. |
 | Ver um arquivo | Selecione um item e pressione Espaço. Use ← e → para trocar de arquivo e Esc ou Espaço para fechar. |
 | Copiar por arraste | Solte sobre uma pasta, atalho da lateral, aba ou segmento do caminho dentro do Rustfiles. |
-| Mover por arraste | Segure Shift ao soltar. A movimentação exige que origem e destino estejam no mesmo sistema de arquivos. |
+| Mover por arraste | Segure Shift ao soltar. Entre volumes, o motor copia e verifica antes de retirar a origem. |
 
 A grade carrega miniaturas de PNG, JPEG, WebP e GIF em segundo plano. A prévia mostra imagens estáticas ou os primeiros 8 KiB de texto UTF-8, incluindo código. Imagens acima de 16 MiB, dimensões acima de 8192 px por lado, links simbólicos e formatos incompatíveis podem ficar sem prévia. Os limites de memória do decodificador também podem impedir a leitura. O cache em memória guarda até 256 miniaturas e três prévias. O Rustfiles acompanha mudanças por inotify em ciclos de cerca de 220 ms. F5 continua disponível para sistemas de arquivos sem notificações.
 
@@ -63,7 +69,30 @@ Rode `cargo test -- --include-ignored` para incluir o teste que cria e remove 50
 
 ## Operações no Linux
 
-Selecione um item e use F2 para renomear, Ctrl+C ou Ctrl+X para copiar ou recortar e Ctrl+V para colar em outra pasta do Rustfiles. Ctrl+Shift+N cria uma pasta. Delete pede confirmação para enviar à lixeira. Enter confirma, Esc cancela e Ctrl+U limpa o campo em edição. As operações usam GNU cp, gio e xdg-open. Em lote, cada item é processado separadamente. Um conflito preserva o arquivo existente e o lote continua. O rodapé informa quantos itens falharam e o primeiro erro. A movimentação está limitada ao mesmo sistema de arquivos.
+Selecione um item e use F2 para renomear, Ctrl+C ou Ctrl+X para copiar ou recortar e Ctrl+V para colar em outra pasta do Rustfiles. Ctrl+Shift+N cria uma pasta. Delete pede confirmação para enviar à lixeira. Enter confirma, Esc cancela e Ctrl+U limpa o campo em edição. Até quatro lotes podem trabalhar em paralelo por janela. Acompanhe cada um no painel flutuante, inclusive pausas, retomadas e cancelamentos. O percentual pondera os itens do lote igualmente. Os bytes, a velocidade e o tempo restante são do item atual. A verificação é uma fase separada. O cancelamento é cooperativo e preserva os itens já concluídos. Para fechar a janela, conclua ou cancele os trabalhos.
+
+O motor em Rust cria a cópia em área privada junto ao destino, compara os bytes, sincroniza e publica sem sobrescrever. Entre volumes, a retirada da origem só começa depois da publicação. Em um conflito, use **Ignorar**, **Manter ambos** ou **Substituir**. A última opção está limitada a arquivos comuns distintos e guarda a versão anterior na lixeira. **Aplicar a todos** vale para os conflitos compatíveis do mesmo lote.
+
+- **Ctrl+Z** e **Ctrl+Y** percorrem até 50 lotes por janela. O Rustfiles confere a identidade e os metadados do item ao desfazer. Desfazer uma criação ou cópia move o resultado para a lixeira. Um lote pode ser concluído parcialmente.
+- **Lixeira** na lateral permite restaurar itens da lixeira pessoal em `$XDG_DATA_HOME/Trash`. Quando a pasta original não existir, recrie-a antes de restaurar. Lixeiras separadas dos dispositivos removíveis ficam fora dessa visão.
+- **Ctrl+J** abre o histórico local dos 100 últimos lotes. Os registros em `$XDG_STATE_HOME/rustfiles/operations` incluem caminhos e erros. As notificações aparecem na janela.
+- Após uma queda, abra o Rustfiles e revise o aviso. Uma cópia interrompida com origem inalterada e destino livre pode ser reiniciada. Se houver um original reservado, confira o destino publicado e o conteúdo reservado antes de restaurá-lo, pois uma retirada interrompida pode ter removido parte da árvore. Dispensar remove o registro e preserva os arquivos temporários. Os demais itens do lote precisam ser conferidos manualmente.
+
+## Produtividade
+
+| Recurso | Como usar |
+| --- | --- |
+| Painéis | F3 abre ou fecha a divisão. Tab alterna o foco. Arraste o divisor e solte arquivos no outro painel. |
+| Abas | Arraste para reordenar. Ctrl+Shift+W destaca em nova janela quando há duas ou mais abas. Ctrl+Shift+T reabre uma das 20 últimas abas fechadas. |
+| Sessão | Ao sair, a janela principal grava as pastas, o painel ativo e a divisão em `rustfiles/session.json` no diretório de configuração do usuário. Inicie sem caminho para restaurar. |
+| Busca | Digite diretamente ou use Ctrl+F. Ctrl+Shift+F alterna subpastas. Combine termos como `relatório ext:pdf,txt tam:>=1MiB data:>=2026-01-01`. A data usa a última modificação local. Cruzar links de diretório durante a busca é desativado. |
+| Comandos | Ctrl+Shift+P, texto, setas e Enter. Clique no atalho à direita e pressione Ctrl+Alt e uma tecla livre para personalizar comandos da paleta. Backspace nesse modo restaura o padrão. |
+| Renomear | F2 na seleção múltipla ou Ctrl+Shift+R. Revise a prévia, use Ctrl+U para limpar o padrão e Enter para aplicar. Em `{nome}-{n:03}{ext}`, o contador começa em 001 e a extensão já inclui o ponto. Colisões e trocas cíclicas bloqueiam o plano. |
+| Etiquetas | Selecione itens e procure “Etiqueta” na paleta. Há três cores persistentes para caminhos UTF-8. |
+| Git | Ctrl+G consulta o status da pasta atual sob demanda. Use em repositórios de confiança. Execute de novo para atualizar. Os símbolos seguem o formato curto do Git, como M, ?? e !!. |
+| Editores | Na paleta, procure VS Code, Zed ou editor configurado. O último usa VISUAL ou EDITOR. O executável precisa estar disponível no PATH. |
+
+O código da fila e dos comandos de operação fica em `src/transfers.rs`. O núcleo em `src/transfer/` coordena o diário, a lixeira, os conflitos e as ações inversas. O motor em `src/operations/` executa o I/O. A interface usa `src/ui/activity.rs` e `src/ui/productivity.rs`. Para conferir as capturas, acrescente `--transfers`, `--split PASTA` ou `--palette` ao comando de screenshot. A captura de transferências usa números ilustrativos.
 
 No Wayland, instale o pacote `wl-clipboard` para trocar arquivos locais com outros gerenciadores. O Rustfiles publica cópias em `text/uri-list` e lê também listas GNOME. Só aceita mover com Ctrl+V se o recorte foi iniciado nesta instância. Para trazer arquivos de outro aplicativo use Copiar. Quando a publicação falha ou fora do Wayland, o Rustfiles conserva a transferência internamente. Ctrl+Shift+C copia caminhos como texto.
 
@@ -117,7 +146,7 @@ O GPUI renderiza a pasta indicada em uma janela virtual com escala 1:1. O padrã
 
 Use ↑, ↓, Home e End para selecionar uma linha, Alt+Enter para exibir propriedades e Ctrl+Shift+C para copiar o caminho. O botão de painel na barra de ações alterna Detalhes. Em janelas com menos de 1000 px, o painel se sobrepõe à lista. Clique com o botão direito em um item ou na área vazia para abrir o menu. Use as setas, Enter e Esc para percorrê-lo.
 
-O aplicativo salva tema, densidade, última visualização escolhida, efeitos, favoritos, zoom, larguras das colunas, estado da lateral e do painel em `$XDG_CONFIG_HOME/rustfiles/preferences.json` (normalmente `~/.config/rustfiles/preferences.json`). A variável `RUSTFILES_THEME` aceita `dark` ou `light` para iniciar com um tema específico.
+O aplicativo salva idioma, tema, densidade, última visualização escolhida, efeitos, favoritos, zoom, larguras das colunas, estado da lateral e do painel em `$XDG_CONFIG_HOME/rustfiles/preferences.json` (normalmente `~/.config/rustfiles/preferences.json`). A variável `RUSTFILES_THEME` aceita `dark` ou `light` para iniciar com um tema específico.
 
 As capturas usam preferências padrão para facilitar comparações. Após a pasta, use `--select NOME`, `--details` e/ou `--menu` para preparar um cenário.
 

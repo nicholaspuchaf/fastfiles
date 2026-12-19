@@ -17,7 +17,11 @@ impl Render for Preview {
             .text_sm()
             .rounded_md()
             .p_2()
-            .child(format!("{} · Copiar   Shift · Mover", item_count(self.0)))
+            .child(rustfiles::localized!(
+                "{} · Copiar   Shift · Mover",
+                "{} · Copy   Shift · Move",
+                item_count(self.0)
+            ))
     }
 }
 

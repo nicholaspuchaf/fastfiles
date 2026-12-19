@@ -2,6 +2,7 @@
 //! Voltar a consultar o mesmo nome não basta: ele pode apontar para outro inode.
 
 use super::{describe_error, Callback, Progress, Stage};
+use crate::locale::tr;
 use std::collections::HashSet;
 use std::fs::{self, Metadata};
 use std::os::unix::fs::MetadataExt;
@@ -41,8 +42,9 @@ impl Stamp {
         if actual == *self {
             Ok(())
         } else {
-            Err(format!(
+            Err(crate::localized!(
                 "O item mudou durante a transferência: {}",
+                "Item changed during transfer: {}",
                 path.display()
             ))
         }
@@ -94,11 +96,15 @@ impl Tree {
             } else if metadata.is_file() {
                 bytes = bytes
                     .checked_add(stamp.size)
-                    .ok_or("Volume de dados muito grande.")?;
+                    .ok_or(tr("Volume de dados muito grande."))?;
                 Kind::File
             } else if metadata.is_dir() {
                 if !visited.insert(stamp.id) {
-                    return Err(format!("Montagem repetida na pasta: {}", path.display()));
+                    return Err(crate::localized!(
+                        "Montagem repetida na pasta: {}",
+                        "Repeated mount in folder: {}",
+                        path.display()
+                    ));
                 }
                 for (index, child) in fs::read_dir(&path).map_err(describe_error)?.enumerate() {
                     if index > 0 && index.is_multiple_of(128) {
@@ -108,8 +114,9 @@ impl Tree {
                 }
                 Kind::Directory
             } else {
-                return Err(format!(
+                return Err(crate::localized!(
                     "Arquivo especial não suportado: {}",
+                    "Unsupported special file: {}",
                     path.display()
                 ));
             };

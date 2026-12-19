@@ -3,6 +3,7 @@
 //! Só remover recursivamente uma área que ainda é nossa e só contém cópia.
 
 use super::{describe_error, Stamp};
+use crate::locale::tr;
 use std::fs::{self, File, Permissions};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
@@ -22,7 +23,11 @@ impl Staging {
             .tempdir_in(parent)
             .map_err(describe_error)?;
         let handle = File::open(directory.path()).map_err(describe_error)?;
-        Ok(Self { directory, handle, contains_original: false })
+        Ok(Self {
+            directory,
+            handle,
+            contains_original: false,
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -37,7 +42,7 @@ impl Staging {
         let current = Stamp::read(self.path())?;
         let initial = Stamp::new(&self.handle.metadata().map_err(describe_error)?);
         if current.id != initial.id {
-            return Err("A pasta temporária foi substituída.".into());
+            return Err(tr("A pasta temporária foi substituída.").into());
         }
         Ok(())
     }

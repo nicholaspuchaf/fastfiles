@@ -1,8 +1,9 @@
 use super::*;
+use rustfiles::locale::tr;
 
 impl Explorer {
     // O lançador pode esperar o aplicativo externo terminar. Não bloquear a janela.
-    fn launch(
+    pub(crate) fn launch(
         &self,
         job: impl FnOnce() -> Result<(), String> + Send + 'static,
         cx: &mut Context<Self>,
@@ -22,14 +23,19 @@ impl Explorer {
     pub(super) fn open_external(&self, path: PathBuf, cx: &mut Context<Self>) {
         self.launch(
             move || {
-                let status = Command::new("xdg-open")
-                    .arg(path)
-                    .status()
-                    .map_err(|err| format!("Falha ao iniciar xdg-open: {err}"))?;
+                let status = Command::new("xdg-open").arg(path).status().map_err(|err| {
+                    rustfiles::localized!(
+                        "Falha ao iniciar xdg-open: {err}",
+                        "Could not launch xdg-open: {err}"
+                    )
+                })?;
                 if status.success() {
                     Ok(())
                 } else {
-                    Err(format!("Não foi possível abrir o arquivo ({status})."))
+                    Err(rustfiles::localized!(
+                        "Não foi possível abrir o arquivo ({status}).",
+                        "Could not open file ({status})."
+                    ))
                 }
             },
             cx,
@@ -62,10 +68,15 @@ impl Explorer {
                             return Ok(());
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
-                        Err(err) => return Err(format!("Falha ao abrir terminal: {err}")),
+                        Err(err) => {
+                            return Err(rustfiles::localized!(
+                                "Falha ao abrir terminal: {err}",
+                                "Could not open terminal: {err}"
+                            ))
+                        }
                     }
                 }
-                Err("Terminal não encontrado. Configure a variável TERMINAL.".into())
+                Err(tr("Terminal não encontrado. Configure a variável TERMINAL.").into())
             },
             cx,
         );

@@ -1,4 +1,5 @@
 use super::*;
+use rustfiles::locale::tr;
 
 struct TabDrag(usize);
 
@@ -47,7 +48,7 @@ impl Explorer {
     pub(super) fn detach_target(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = self.style;
         self.tool(
-            "Destacar aba · Ctrl+Shift+W",
+            tr("Destacar aba · Ctrl+Shift+W"),
             icon!("external-link"),
             Action::Detach(self.active),
             true,
@@ -73,7 +74,11 @@ impl Explorer {
     pub(super) fn pane_title(&self, pane: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let path = &self.pages[pane].tab.path;
         let c = self.style;
-        let color = if pane == self.active { c.accent } else { c.secondary };
+        let color = if pane == self.active {
+            c.accent
+        } else {
+            c.secondary
+        };
         self.drop_target(
             self.control(("pane-path", pane), Action::Switch(pane), true, cx)
                 .justify_start()
@@ -82,7 +87,12 @@ impl Explorer {
                 .flex_shrink_0()
                 .text_color(rgb(color))
                 .child(glyph(icon!("folder"), 16.).text_color(rgb(color)))
-                .child(div().truncate().text_ellipsis_start().child(path.display().to_string())),
+                .child(
+                    div()
+                        .truncate()
+                        .text_ellipsis_start()
+                        .child(path.display().to_string()),
+                ),
             path.clone(),
             cx,
         )
@@ -146,12 +156,12 @@ impl Explorer {
         let status = if let Some(error) = &page.tab.listing.error {
             error.clone()
         } else if page.tab.listing.loading {
-            "Carregando…".into()
+            tr("Carregando…").into()
         } else {
             match self.workspace.other_rows.len() {
-                0 => "Pasta vazia".into(),
+                0 => tr("Pasta vazia").into(),
                 1 => "1 item".into(),
-                n => format!("{n} itens"),
+                n => rustfiles::localized!("{n} itens", "{n} items"),
             }
         };
         let columns = if page.grid {
@@ -180,8 +190,8 @@ impl Explorer {
                         .text_color(rgb(c.secondary))
                         .border_b_1()
                         .border_color(rgb(c.border))
-                        .child(div().flex_1().truncate().child("Nome"))
-                        .when(!self.workspace.hide_sizes, |h| h.child("Tamanho")),
+                        .child(div().flex_1().truncate().child(tr("Nome")))
+                        .when(!self.workspace.hide_sizes, |h| h.child(tr("Tamanho"))),
                 )
             })
             .child(self.pane_list(pane, columns, cx))

@@ -1,6 +1,7 @@
 //! Lixeira pessoal do Linux. Uma entrada só é oferecida para restauração
 //! quando o arquivo e o respectivo .trashinfo estão presentes.
 use super::private_dir;
+use crate::locale::tr;
 use crate::operations::exists;
 use chrono::Local;
 use percent_encoding::{percent_decode_str, percent_encode, NON_ALPHANUMERIC};
@@ -32,9 +33,9 @@ impl Trash {
 
     fn info(&self, stored: &Path) -> Result<PathBuf, String> {
         if stored.parent() != Some(self.root.join("files").as_path()) {
-            return Err("O item não está na lixeira pessoal.".into());
+            return Err(tr("O item não está na lixeira pessoal.").into());
         }
-        let mut name = stored.file_name().ok_or("Nome inválido.")?.to_owned();
+        let mut name = stored.file_name().ok_or(tr("Nome inválido."))?.to_owned();
         name.push(".trashinfo");
         Ok(self.root.join("info").join(name))
     }
@@ -46,13 +47,13 @@ impl Trash {
     }
 
     pub(super) fn reserve(&self, path: &Path) -> Result<TrashEntry, String> {
-        let name = path.file_name().ok_or("Origem inválida.")?;
-        let parent = path.parent().ok_or("Origem inválida.")?;
+        let name = path.file_name().ok_or(tr("Origem inválida."))?;
+        let parent = path.parent().ok_or(tr("Origem inválida."))?;
         let original = parent.canonicalize().map_err(|e| e.to_string())?.join(name);
         self.open()?;
         let trash = self.root.canonicalize().map_err(|e| e.to_string())?;
         if original.starts_with(&trash) || trash.starts_with(&original) {
-            return Err("Não é possível enviar a lixeira para ela mesma.".into());
+            return Err(tr("Não é possível enviar a lixeira para ela mesma.").into());
         }
         fs::symlink_metadata(&original).map_err(|e| e.to_string())?;
         let deleted = Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
@@ -91,25 +92,25 @@ impl Trash {
                 Err(error) => return Err(error.to_string()),
             }
         }
-        Err("Não foi possível reservar um nome na lixeira.".into())
+        Err(tr("Não foi possível reservar um nome na lixeira.").into())
     }
 
     fn read(&self, stored: PathBuf) -> Result<TrashEntry, String> {
         let info = self.info(&stored)?;
         let meta = fs::symlink_metadata(&info).map_err(|e| e.to_string())?;
         if !meta.is_file() || meta.len() > 65536 {
-            return Err("Metadados da lixeira inválidos.".into());
+            return Err(tr("Metadados da lixeira inválidos.").into());
         }
         let text = fs::read_to_string(&info).map_err(|e| e.to_string())?;
         let mut lines = text.lines();
         if lines.next() != Some("[Trash Info]") {
-            return Err("Entrada de lixeira inválida.".into());
+            return Err(tr("Entrada de lixeira inválida.").into());
         }
         let mut values = lines.filter_map(|s| s.split_once('='));
         let location = values
             .clone()
             .find(|p| p.0 == "Path")
-            .ok_or("Falta o caminho original.")?
+            .ok_or(tr("Falta o caminho original."))?
             .1;
         let original = PathBuf::from(OsString::from_vec(percent_decode_str(location).collect()));
         if !original.is_absolute()
@@ -118,7 +119,7 @@ impl Trash {
             || original.components().any(|c| c == Component::ParentDir)
             || original.starts_with(&self.root)
         {
-            return Err("Destino de restauração inválido.".into());
+            return Err(tr("Destino de restauração inválido.").into());
         }
         let deleted = values
             .find(|p| p.0 == "DeletionDate")
@@ -134,7 +135,7 @@ impl Trash {
     pub(super) fn check(&self, entry: &TrashEntry) -> Result<(), String> {
         self.open()?;
         if self.read(entry.stored.clone())? != *entry {
-            return Err("A entrada da lixeira mudou. Atualize a lista.".into());
+            return Err(tr("A entrada da lixeira mudou. Atualize a lista.").into());
         }
         Ok(())
     }
@@ -142,7 +143,7 @@ impl Trash {
     pub(super) fn forget(&self, entry: &TrashEntry) -> Result<(), String> {
         self.check(entry)?;
         if exists(&entry.stored)? {
-            return Err("O item ainda está na lixeira.".into());
+            return Err(tr("O item ainda está na lixeira.").into());
         }
         fs::remove_file(self.info(&entry.stored)?).map_err(|e| e.to_string())
     }

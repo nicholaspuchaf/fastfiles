@@ -2,6 +2,7 @@
 //! de recuperação é pequeno mesmo quando há milhares de arquivos no lote.
 //! Um lock impede que outra janela trate um trabalho ativo como interrompido.
 use super::{private_dir, History, Request, Store};
+use crate::locale::tr;
 use crate::operations::{exists, Operation, Stage, Stamp};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::fs::{self, File};
@@ -23,8 +24,9 @@ fn save<T: Serialize + ?Sized>(file: &Path, value: &T) -> Result<(), String> {
         File::open(parent)?.sync_all()
     };
     write().map_err(|e| {
-        format!(
+        crate::localized!(
             "Não foi possível salvar o diário em {} · {e}",
+            "Cannot save journal to {} · {e}",
             file.display()
         )
     })
@@ -252,11 +254,11 @@ impl Store {
                 .is_some_and(|v| v.as_encoded_bytes().starts_with(b"job-"))
             || !dir.symlink_metadata().is_ok_and(|m| m.is_dir())
         {
-            return Err("Registro inválido.".into());
+            return Err(tr("Registro inválido.").into());
         }
         let lock = File::open(dir.join("lock")).map_err(|e| e.to_string())?;
         lock.try_lock()
-            .map_err(|_| "Operação ativa em outra janela.")?;
+            .map_err(|_| tr("Operação ativa em outra janela."))?;
         remove_records(dir)
     }
 }

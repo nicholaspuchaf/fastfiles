@@ -6,6 +6,7 @@
 
 mod snapshot;
 mod staging;
+use crate::locale::tr;
 pub use snapshot::Stamp;
 #[cfg(test)]
 mod tests;
@@ -103,7 +104,7 @@ impl Operation {
             Self::Rename(source, target) | Self::Move(source, target) => {
                 let moving = matches!(self, Self::Move(..));
                 let original = Stamp::read(source)?;
-                let parent = target.parent().ok_or("Destino inválido.")?;
+                let parent = target.parent().ok_or(tr("Destino inválido."))?;
                 if moving && fs::metadata(parent).map_err(describe_error)?.dev() != original.id.0 {
                     return transfer::copy(source, target, true, &mut callback);
                 }
@@ -147,19 +148,20 @@ impl Operation {
 
 fn describe_error(error: io::Error) -> String {
     match error.kind() {
-        io::ErrorKind::AlreadyExists => "Já existe um item com esse nome.".into(),
-        io::ErrorKind::CrossesDevices => "Para transferir entre discos, use Mover.".into(),
+        io::ErrorKind::AlreadyExists => tr("Já existe um item com esse nome.").into(),
+        io::ErrorKind::CrossesDevices => tr("Para transferir entre discos, use Mover.").into(),
         _ => error.to_string(),
     }
 }
 
 fn sync_parent(path: &Path) -> Result<(), String> {
-    let parent = path.parent().ok_or("Caminho inválido.")?;
+    let parent = path.parent().ok_or(tr("Caminho inválido."))?;
     fs::File::open(parent)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| {
-            format!(
+            crate::localized!(
                 "A alteração foi aplicada, mas a sincronização de {} falhou: {error}",
+                "Change applied but sync of {} failed: {error}",
                 parent.display()
             )
         })
@@ -186,7 +188,7 @@ pub fn keep_both(source: &Path, target: &Path) -> Result<PathBuf, String> {
     } else {
         target.file_stem()
     }
-    .ok_or("Destino inválido.")?;
+    .ok_or(tr("Destino inválido."))?;
     for number in 1..=10000 {
         let mut name = stem.to_owned();
         name.push(" (cópia");
@@ -205,5 +207,5 @@ pub fn keep_both(source: &Path, target: &Path) -> Result<PathBuf, String> {
             return Ok(candidate);
         }
     }
-    Err("Não há nome livre para duplicar.".into())
+    Err(tr("Não há nome livre para duplicar.").into())
 }

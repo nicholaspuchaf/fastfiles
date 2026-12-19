@@ -8,6 +8,9 @@ use std::{
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub language: rustfiles::locale::Language,
+    pub tags: std::collections::HashMap<PathBuf, u32>,
+    pub bindings: std::collections::HashMap<String, String>,
     pub theme: Theme,
     pub collapsed: bool,
     pub density: usize,
@@ -103,6 +106,9 @@ mod tests {
         Preferences::default().save(&file).unwrap();
         Preferences {
             theme: Theme::Dark,
+            language: rustfiles::locale::Language::English,
+            tags: Default::default(),
+            bindings: Default::default(),
             collapsed: true,
             density: 2,
             details: true,
@@ -119,6 +125,7 @@ mod tests {
         .save(&file)
         .unwrap();
         let read = Preferences::read(&file);
+        assert_eq!(read.language, rustfiles::locale::Language::English);
         assert!(read.theme == Theme::Dark && read.collapsed && read.details);
         assert_eq!(read.density, 2);
         assert_eq!(
@@ -142,6 +149,7 @@ mod tests {
         fs::write(&file, r#"{"density":99,"details":true}"#).unwrap();
         let read = Preferences::read(&file);
         assert!(read.details);
+        assert_eq!(read.language, rustfiles::locale::Language::System);
         assert_eq!(read.density, 0);
         assert_eq!(read.widths, ColumnWidths::default());
         assert!(read.favorites.is_empty());

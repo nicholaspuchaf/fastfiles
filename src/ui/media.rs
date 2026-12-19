@@ -1,6 +1,7 @@
 use super::*;
 use image::{Frame, ImageFormat, ImageReader, Limits};
 use rustfiles::listing::Entry;
+use rustfiles::locale::tr;
 use std::{
     collections::{HashMap, VecDeque},
     fs::OpenOptions,
@@ -147,7 +148,7 @@ fn read_content(key: &Key) -> Option<Content> {
     let text = if key.size > TEXT_BYTES {
         format!("{text}\n…")
     } else if text.is_empty() {
-        "Arquivo vazio".into()
+        tr("Arquivo vazio").into()
     } else {
         text.to_owned()
     };
@@ -231,7 +232,7 @@ impl Explorer {
             .bg(rgb(self.style.surface))
             .text_color(rgb(self.style.text));
         let Some(entry) = self.preview_entry().cloned() else {
-            return panel.child("Selecione um arquivo").into_any_element();
+            return panel.child(tr("Selecione um arquivo")).into_any_element();
         };
         let data = if entry.is_dir {
             Some(Content::Unavailable)
@@ -258,8 +259,8 @@ impl Explorer {
                     .overflow_scroll()
                     .child(text),
             ),
-            Some(Content::Unavailable) => body.child("Prévia indisponível"),
-            None => body.child("Carregando…"),
+            Some(Content::Unavailable) => body.child(tr("Prévia indisponível")),
+            None => body.child(tr("Carregando…")),
         };
         panel
             .child(div().pr_8().truncate().child(entry.name))

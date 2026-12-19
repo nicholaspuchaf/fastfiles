@@ -1,3 +1,4 @@
+use crate::locale::tr;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -63,7 +64,7 @@ impl Listing {
             reply,
         };
         if workers(recursive).send(request).is_err() {
-            self.finish(Some("Não foi possível iniciar a leitura.".into()));
+            self.finish(Some(tr("Não foi possível iniciar a leitura.").into()));
         }
     }
 
@@ -92,7 +93,7 @@ impl Listing {
                 }
                 Err(TryRecvError::Empty) => return changed,
                 Err(TryRecvError::Disconnected) => {
-                    self.finish(Some("Leitura interrompida.".into()));
+                    self.finish(Some(tr("Leitura interrompida.").into()));
                     return true;
                 }
             }
@@ -233,5 +234,31 @@ mod tests {
         assert_eq!(listing.entries[0].name, "Z");
         assert_eq!(listing.entries[1].name, "00001");
         assert_eq!(listing.entries[49_999].name, "49999");
+    }
+
+    #[test]
+    fn recursive_filter_handles_size_date_extension_and_cycles() {
+        use crate::order::{visible, SortKey};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let child = dir.path().join("src");
+        fs::create_dir(&child).unwrap();
+        fs::write(child.join("File.RS"), vec![0; 1024]).unwrap();
+        fs::write(child.join(".hidden.rs"), vec![0; 1024]).unwrap();
+        symlink(dir.path(), child.join("loop")).unwrap();
+        let mut listing = Listing::default();
+        listing.search(dir.path().into(), false);
+        wait(&mut listing);
+        assert_eq!(listing.entries.len(), 3);
+        let matches = visible(
+            &listing.entries,
+            "file ext:rs,toml tam:>=1KiB data:>2000-01-01",
+            false,
+            SortKey::Name,
+            false,
+            false,
+        );
+        assert_eq!(matches.len(), 1);
+        assert_eq!(listing.entries[matches[0]].name, "File.RS");
     }
 }

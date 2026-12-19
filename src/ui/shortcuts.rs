@@ -1,4 +1,5 @@
 use super::*;
+use rustfiles::locale::tr;
 
 impl Explorer {
     pub(crate) fn toggle_favorite(&mut self, path: PathBuf) {
@@ -8,7 +9,7 @@ impl Explorer {
         } else if path.to_str().is_some() {
             favorites.push(path);
         } else {
-            self.message = "O caminho precisa ser UTF-8 para salvar o favorito".into();
+            self.message = tr("O caminho precisa ser UTF-8 para salvar o favorito").into();
             return;
         }
         let _ = self.save.send(self.prefs.clone());
@@ -20,9 +21,9 @@ impl Explorer {
         let current = &self.pages[self.active].tab.path;
         let pinned = self.prefs.favorites.contains(current);
         let (label, shape) = if pinned {
-            ("Desafixar pasta atual", icon!("check"))
+            (tr("Desafixar pasta atual"), icon!("check"))
         } else {
-            ("Fixar pasta atual", icon!("plus"))
+            (tr("Fixar pasta atual"), icon!("plus"))
         };
         let mut section = div().mt_2().child(
             div()
@@ -31,7 +32,13 @@ impl Explorer {
                 .justify_center()
                 .text_color(rgb(c.secondary))
                 .when(!rail, |row| {
-                    row.child(div().pl_2().flex_1().text_size(px(META)).child("Favoritos"))
+                    row.child(
+                        div()
+                            .pl_2()
+                            .flex_1()
+                            .text_size(px(META))
+                            .child(tr("Favoritos")),
+                    )
                 })
                 .child(self.tool(label, shape, Action::Favorite(current.clone()), true, cx)),
         );
@@ -68,7 +75,7 @@ impl Explorer {
                             .hover(move |b| b.bg(rgb(c.hover)))
                             .child(glyph(icon!("arrow-up"), 14.).text_color(rgb(c.secondary)))
                             .tooltip(move |_, cx| {
-                                cx.new(|_| Hint("Mover para cima".into(), c)).into()
+                                cx.new(|_| Hint(tr("Mover para cima").into(), c)).into()
                             })
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 app.prefs.favorites.swap(i, i - 1);
@@ -81,7 +88,7 @@ impl Explorer {
                     self.control(("unpin", i), Action::Favorite(path.clone()), true, cx)
                         .w(px(22.))
                         .child(glyph(icon!("x"), 14.).text_color(rgb(c.secondary)))
-                        .tooltip(move |_, cx| cx.new(|_| Hint("Desafixar".into(), c)).into()),
+                        .tooltip(move |_, cx| cx.new(|_| Hint(tr("Desafixar").into(), c)).into()),
                 );
             }
             section = section.child(row);
@@ -103,7 +110,7 @@ impl Explorer {
         });
         for (index, volume) in self.volumes.iter().enumerate() {
             let kind = if volume.removable {
-                "Removível"
+                tr("Removível")
             } else {
                 "Volume"
             };

@@ -1,14 +1,17 @@
+mod activity;
+mod productivity;
 use super::*;
 use chrono::{DateTime, Local};
 use gpui::{div, uniform_list};
+use rustfiles::locale::tr;
 
 pub(crate) mod design;
 use design::*;
 mod files;
-mod panes;
 pub(crate) mod gestures;
 mod icons;
 pub(crate) mod media;
+mod panes;
 mod shortcuts;
 use icons::item_icon;
 pub(crate) mod panels;
@@ -21,7 +24,12 @@ fn file_size(bytes: u64) -> String {
     for unit in ["KiB", "MiB", "GiB", "TiB", "PiB", "EiB"] {
         value /= 1024.;
         if value < 1024. {
-            return format!("{value:.1} {unit}").replace('.', ",");
+            let label = format!("{value:.1} {unit}");
+            return if rustfiles::locale::english() {
+                label
+            } else {
+                label.replace('.', ",")
+            };
         }
     }
     format!("{bytes} B")
@@ -150,7 +158,7 @@ impl Explorer {
         }
         bar(40.)
             .child(self.tool(
-                "Barra lateral",
+                tr("Barra lateral"),
                 icon!("panel-left"),
                 Action::ToggleSidebar,
                 self.layout.sidebar > 48. || self.prefs.collapsed,
@@ -158,14 +166,30 @@ impl Explorer {
             ))
             .child(
                 strip.child(
-                    self.tool("Nova aba · Ctrl+T", icon!("plus"), Action::New, true, cx)
-                        .bg(rgb(c.surface))
-                        .rounded_full(),
+                    self.tool(
+                        tr("Nova aba · Ctrl+T"),
+                        icon!("plus"),
+                        Action::New,
+                        true,
+                        cx,
+                    )
+                    .bg(rgb(c.surface))
+                    .rounded_full(),
                 ),
             )
-            .when(self.pages.len() > 1, |bar| bar.child(self.detach_target(cx)))
-            .child(self.tool("Dois painéis · F3", icon!("panel-right"), Action::Split, true, cx)
-                .when(self.workspace.other.is_some(), |b| b.bg(rgb(c.selected))))
+            .when(self.pages.len() > 1, |bar| {
+                bar.child(self.detach_target(cx))
+            })
+            .child(
+                self.tool(
+                    tr("Dois painéis · F3"),
+                    icon!("panel-right"),
+                    Action::Split,
+                    true,
+                    cx,
+                )
+                .when(self.workspace.other.is_some(), |b| b.bg(rgb(c.selected))),
+            )
     }
 
     fn toolbar(&self, cx: &mut Context<Self>) -> Div {
@@ -174,28 +198,45 @@ impl Explorer {
         let mut row = bar(48.);
         for (label, shape, action, enabled) in [
             (
-                "Voltar · Alt+←",
+                tr("Voltar · Alt+←"),
                 icon!("arrow-left"),
                 Action::Back,
                 tab.can_back(),
             ),
             (
-                "Avançar · Alt+→",
+                tr("Avançar · Alt+→"),
                 icon!("arrow-right"),
                 Action::Forward,
                 tab.can_forward(),
             ),
             (
-                "Subir · Alt+↑",
+                tr("Subir · Alt+↑"),
                 icon!("arrow-up"),
                 Action::Up,
                 tab.path.parent().is_some(),
             ),
-            ("Atualizar · F5", icon!("refresh-cw"), Action::Refresh, true),
+            (
+                tr("Atualizar · F5"),
+                icon!("refresh-cw"),
+                Action::Refresh,
+                true,
+            ),
         ] {
             row = row.child(self.tool(label, shape, action, enabled, cx));
         }
         let searching = self.editing == Some(Field::Filter);
+        if self.pages[self.active].recursive {
+            row = row.child(
+                self.tool(
+                    tr("Sair da busca recursiva"),
+                    icon!("folder-tree"),
+                    Action::Product(crate::productivity::Command::Recursive),
+                    true,
+                    cx,
+                )
+                .bg(rgb(c.selected)),
+            );
+        }
         if self.layout.search || !searching {
             row = row.child(self.breadcrumbs(cx));
         }
@@ -203,7 +244,7 @@ impl Explorer {
             let label = if searching {
                 format!("{}▏", self.pages[self.active].filter)
             } else if self.pages[self.active].filter.is_empty() {
-                "Filtrar nesta pasta".into()
+                tr("Filtrar nesta pasta").into()
             } else {
                 self.pages[self.active].filter.clone()
             };
@@ -223,7 +264,7 @@ impl Explorer {
             );
         } else {
             row = row.child(self.tool(
-                "Filtrar · Ctrl+F",
+                tr("Filtrar · Ctrl+F"),
                 icon!("search"),
                 Action::Edit(Field::Filter),
                 true,
@@ -231,7 +272,13 @@ impl Explorer {
             ));
         }
         if !self.pages[self.active].filter.is_empty() {
-            row = row.child(self.tool("Limpar filtro", icon!("x"), Action::ClearFilter, true, cx));
+            row = row.child(self.tool(
+                tr("Limpar filtro"),
+                icon!("x"),
+                Action::ClearFilter,
+                true,
+                cx,
+            ));
         }
         row
     }
@@ -262,7 +309,7 @@ impl Explorer {
         let mut parts = path.ancestors().take(limit).collect::<Vec<_>>();
         parts.reverse();
         address = address.child(self.tool(
-            "Início",
+            tr("Início"),
             icon!("house"),
             Action::Open(self.places[0].1.clone()),
             true,
@@ -289,7 +336,7 @@ impl Explorer {
                 );
         }
         address.child(div().flex_1()).child(self.tool(
-            "Editar caminho · Ctrl+L",
+            tr("Editar caminho · Ctrl+L"),
             icon!("pencil"),
             Action::Edit(Field::Address),
             true,
@@ -301,13 +348,13 @@ impl Explorer {
         let c = self.style;
         let mut actions = bar(44.).border_b_1().border_color(rgb(c.border));
         if self.busy {
-            return actions.py_2().child("Operação em andamento…");
+            return actions.py_2().child(tr("Operação em andamento…"));
         }
         let prompt = match self.editing {
-            Some(Field::NewFile) => "Novo arquivo",
-            Some(Field::Create) => "Nova pasta",
-            Some(Field::Rename) => "Renomear",
-            Some(Field::Trash) => "Enviar à lixeira?",
+            Some(Field::NewFile) => tr("Novo arquivo"),
+            Some(Field::Create) => tr("Nova pasta"),
+            Some(Field::Rename) => tr("Renomear"),
+            Some(Field::Trash) => tr("Enviar à lixeira?"),
             _ => "",
         };
         if !prompt.is_empty() {
@@ -330,40 +377,47 @@ impl Explorer {
                         .text_color(rgb(c.text))
                         .child(draft),
                 )
-                .child(self.button("confirm", "Confirmar".into(), Action::Confirm, true, cx))
-                .child(self.button("cancel", "Cancelar".into(), Action::Cancel, false, cx));
+                .child(self.button("confirm", tr("Confirmar").into(), Action::Confirm, true, cx))
+                .child(self.button("cancel", tr("Cancelar").into(), Action::Cancel, false, cx));
         }
         let single = self.pages[self.active].selection.len() == 1;
         let selected = self.pages[self.active].selected.is_some();
         actions = actions
             .child(
                 self.tool(
-                    "Nova pasta · Ctrl+Shift+N",
+                    tr("Nova pasta · Ctrl+Shift+N"),
                     icon!("circle-plus"),
                     Action::Create,
                     true,
                     cx,
                 )
-                .when(!self.layout.narrow, |b| b.w(px(114.)).child("Nova pasta")),
+                .when(!self.layout.narrow, |b| {
+                    b.w(px(114.)).child(tr("Nova pasta"))
+                }),
             )
             .child(div().w(px(1.)).h(px(18.)).bg(rgb(c.border)));
         for (label, shape, action, enabled) in [
             (
-                "Recortar · Ctrl+X",
+                tr("Recortar · Ctrl+X"),
                 icon!("scissors"),
                 Action::Cut,
                 selected,
             ),
-            ("Copiar · Ctrl+C", icon!("copy"), Action::Copy, selected),
+            (tr("Copiar · Ctrl+C"), icon!("copy"), Action::Copy, selected),
             (
-                "Colar · Ctrl+V",
+                tr("Colar · Ctrl+V"),
                 icon!("clipboard-paste"),
                 Action::Paste,
                 true,
             ),
-            ("Renomear · F2", icon!("pencil"), Action::Rename, single),
             (
-                "Lixeira · Delete",
+                tr("Renomear · F2"),
+                icon!("pencil"),
+                Action::Rename,
+                selected,
+            ),
+            (
+                tr("Lixeira · Delete"),
                 icon!("trash-2"),
                 Action::Trash,
                 selected,
@@ -383,17 +437,23 @@ impl Explorer {
                     .justify_center()
                     .hover(move |b| b.bg(rgb(c.hover)))
                     .child(glyph(icon!("ellipsis"), 18.).text_color(rgb(c.text)))
-                    .tooltip(move |_, cx| cx.new(|_| Hint("Mais ações".into(), c)).into())
+                    .tooltip(move |_, cx| cx.new(|_| Hint(tr("Mais ações").into(), c)).into())
                     .on_click(cx.listener(|app, event: &ClickEvent, _, cx| {
                         app.show_menu(event.position(), cx)
                     })),
             )
             .child(div().flex_1())
             .when(!self.layout.narrow, |row| {
-                row.child(self.tool("Prévia · Espaço", icon!("eye"), Action::Preview, single, cx))
+                row.child(self.tool(
+                    tr("Prévia · Espaço"),
+                    icon!("eye"),
+                    Action::Preview,
+                    single,
+                    cx,
+                ))
             })
             .child(self.tool(
-                "Inverter ordem",
+                tr("Inverter ordem"),
                 icon!("arrow-up-down"),
                 Action::Reverse,
                 true,
@@ -401,7 +461,7 @@ impl Explorer {
             ))
             .child(if self.pages[self.active].grid {
                 self.tool(
-                    "Lista · Ctrl+1",
+                    tr("Lista · Ctrl+1"),
                     icon!("rows-3"),
                     Action::Grid(false),
                     true,
@@ -409,7 +469,7 @@ impl Explorer {
                 )
             } else {
                 self.tool(
-                    "Grade · Ctrl+2",
+                    tr("Grade · Ctrl+2"),
                     icon!("layout-grid"),
                     Action::Grid(true),
                     true,
@@ -418,7 +478,7 @@ impl Explorer {
             })
             .child(
                 self.tool(
-                    "Detalhes · Alt+Enter",
+                    tr("Detalhes · Alt+Enter"),
                     icon!("panel-right"),
                     Action::Details,
                     true,
@@ -441,7 +501,7 @@ impl Explorer {
                         .pb_2()
                         .text_size(px(META))
                         .text_color(rgb(c.secondary))
-                        .child("Acesso rápido"),
+                        .child(tr("Acesso rápido")),
                 );
             }
             let shape = match name.as_str() {
@@ -456,6 +516,7 @@ impl Explorer {
                 _ => icon!("folder"),
             };
             let active = path == &self.pages[self.active].tab.path;
+            let name = tr(name).to_owned();
             let hint = name.clone();
             places = places.child(
                 self.drop_target(
@@ -490,29 +551,101 @@ impl Explorer {
                     .child(self.volume_shortcuts(cx)),
             )
             .child(
+                self.control(
+                    "trash-view",
+                    Action::Jobs(crate::transfers::Command::Trash),
+                    true,
+                    cx,
+                )
+                .child(glyph(icon!("trash-2"), 18.).text_color(rgb(c.secondary)))
+                .when(!rail, |b| b.justify_start().px_2().child(tr("Lixeira"))),
+            )
+            .child(
+                self.control(
+                    "job-view",
+                    Action::Jobs(crate::transfers::Command::History),
+                    true,
+                    cx,
+                )
+                .child(glyph(icon!("history"), 18.).text_color(rgb(c.secondary)))
+                .when(!rail, |b| b.justify_start().px_2().child(tr("Operações"))),
+            )
+            .child(
+                self.control(
+                    "palette",
+                    Action::Product(crate::productivity::Command::Palette),
+                    true,
+                    cx,
+                )
+                .child(glyph(icon!("command"), 18.).text_color(rgb(c.secondary)))
+                .when(!rail, |b| b.justify_start().px_2().child(tr("Comandos"))),
+            )
+            .child(
                 self.control("settings", Action::Settings, true, cx)
                     .child(glyph(icon!("settings"), 18.).text_color(rgb(c.secondary)))
                     .when(rail, |b| {
-                        b.tooltip(move |_, cx| cx.new(|_| Hint("Configurações".into(), c)).into())
+                        b.tooltip(move |_, cx| {
+                            cx.new(|_| Hint(tr("Configurações").into(), c)).into()
+                        })
                     })
-                    .when(!rail, |b| b.justify_start().px_2().child("Configurações")),
+                    .when(!rail, |b| {
+                        b.justify_start().px_2().child(tr("Configurações"))
+                    }),
             )
     }
 
     fn preferences(&self, cx: &mut Context<Self>) -> Div {
+        use rustfiles::locale::Language;
+        let mut row = bar(40.).when(!self.layout.narrow, |r| r.child(tr("Idioma")));
+        for (i, (value, label)) in [
+            (Language::System, tr("Sistema")),
+            (Language::Portuguese, "Português"),
+            (Language::English, "English"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            row = row.child(
+                self.button(
+                    ("language", i),
+                    label.into(),
+                    Action::Language(value),
+                    self.prefs.language == value,
+                    cx,
+                )
+                .when(self.prefs.language == value, |b| {
+                    b.text_color(rgb(self.style.accent))
+                }),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .flex_shrink_0()
+            .bg(rgb(self.style.window))
+            .child(self.appearance_settings(cx))
+            .child(row)
+    }
+    fn appearance_settings(&self, cx: &mut Context<Self>) -> Div {
         bar(40.)
             .bg(rgb(self.style.window))
-            .when(!self.layout.narrow, |row| row.child("Tema"))
+            .when(!self.layout.narrow, |row| row.child(tr("Tema")))
             .child(self.tool(
-                "Sistema",
+                tr("Sistema"),
                 icon!("monitor"),
                 Action::Theme(Theme::System),
                 true,
                 cx,
             ))
-            .child(self.tool("Claro", icon!("sun"), Action::Theme(Theme::Light), true, cx))
             .child(self.tool(
-                "Escuro",
+                tr("Claro"),
+                icon!("sun"),
+                Action::Theme(Theme::Light),
+                true,
+                cx,
+            ))
+            .child(self.tool(
+                tr("Escuro"),
                 icon!("moon"),
                 Action::Theme(Theme::Dark),
                 true,
@@ -524,20 +657,24 @@ impl Explorer {
                     .when(!self.prefs.opaque, |b| b.bg(rgb(self.style.selected))),
             )
             .child(
-                self.tool("Animações", icon!("sparkles"), Action::Motion, true, cx)
+                self.tool(tr("Animações"), icon!("sparkles"), Action::Motion, true, cx)
                     .when(!self.prefs.reduce_motion, |b| {
                         b.bg(rgb(self.style.selected))
                     }),
             )
             .child(self.button(
                 "density",
-                format!("Linhas {} px", ROW_HEIGHTS[self.prefs.density]),
+                rustfiles::localized!(
+                    "Linhas {} px",
+                    "Rows {} px",
+                    ROW_HEIGHTS[self.prefs.density]
+                ),
                 Action::Density,
                 false,
                 cx,
             ))
             .child(self.tool(
-                "Fechar configurações",
+                tr("Fechar configurações"),
                 icon!("x"),
                 Action::Settings,
                 true,
@@ -578,11 +715,13 @@ impl Render for Explorer {
         let old_columns = self.columns();
         self.layout = Layout::new(width, &self.prefs, docked);
         let (active_width, secondary_width) = self.pane_widths(width);
-        self.workspace.hide_sizes = split && active_width.min(secondary_width) < 140. + self.prefs.widths.size;
+        self.workspace.hide_sizes =
+            split && active_width.min(secondary_width) < 140. + self.prefs.widths.size;
         if split {
             self.layout.date = false;
             self.layout.kind = false;
-            self.layout.grid_columns = (((active_width - 18.) / (self.layout.tile_height + 6.)) as usize).max(1);
+            self.layout.grid_columns =
+                (((active_width - 18.) / (self.layout.tile_height + 6.)) as usize).max(1);
         }
         if old_columns != self.columns() {
             self.scroll_to_selection();
@@ -596,19 +735,29 @@ impl Render for Explorer {
         let count = self.visible.len();
         let status = match &page.tab.listing.error {
             Some(error) => error.clone(),
-            None if page.tab.listing.loading => format!("Carregando…   {count} itens"),
-            None if count == 0 && self.pages[self.active].filter.is_empty() => "Pasta vazia".into(),
-            None if count == 0 => "Nenhum resultado".into(),
+            None if page.tab.listing.loading => {
+                rustfiles::localized!("Carregando…   {count} itens", "Loading…   {count} items")
+            }
+            None if count == 0 && self.pages[self.active].filter.is_empty() => {
+                tr("Pasta vazia").into()
+            }
+            None if count == 0 => tr("Nenhum resultado").into(),
             None if count == 1 => "1 item".into(),
-            _ => format!("{count} itens"),
+            _ => rustfiles::localized!("{count} itens", "{count} items"),
         };
         let status = if page.selected.is_some()
             && page.tab.listing.error.is_none()
             && !page.tab.listing.loading
         {
             match page.selection.len() {
-                1 => format!("{status}   ·   1 selecionado"),
-                n => format!("{status}   ·   {n} selecionados"),
+                1 => rustfiles::localized!(
+                    "{status}   ·   1 selecionado",
+                    "{status}   ·   1 selected"
+                ),
+                n => rustfiles::localized!(
+                    "{status}   ·   {n} selecionados",
+                    "{status}   ·   {n} selected"
+                ),
             }
         } else {
             status
@@ -620,7 +769,10 @@ impl Render for Explorer {
         };
         let header = self.header(cx);
         let list = self.pane_list(self.active, columns, cx);
-        let secondary = self.workspace.other.map(|pane| self.secondary_pane(pane, secondary_width, cx));
+        let secondary = self
+            .workspace
+            .other
+            .map(|pane| self.secondary_pane(pane, secondary_width, cx));
         let (before, after) = if self.workspace.active_right {
             (secondary, None)
         } else {
@@ -667,7 +819,9 @@ impl Render for Explorer {
                     .flex_1()
                     .min_h_0()
                     .child(self.sidebar(cx))
-                    .when_some(before, |body, pane| body.child(pane).child(self.divider(cx)))
+                    .when_some(before, |body, pane| {
+                        body.child(pane).child(self.divider(cx))
+                    })
                     .child(
                         div()
                             .flex_1()
@@ -683,16 +837,14 @@ impl Render for Explorer {
                             .bg(c.panel(self.prefs.opaque))
                             .when(self.settings, |panel| panel.child(self.preferences(cx)))
                             .when(!split, |panel| panel.child(self.actions(cx)))
-                            .when(split, |panel| panel.border_color(rgb(c.accent).alpha(0.6))
-                                .child(self.pane_title(self.active, cx)))
+                            .when(split, |panel| {
+                                panel
+                                    .border_color(rgb(c.accent).alpha(0.6))
+                                    .child(self.pane_title(self.active, cx))
+                            })
                             .when(!page.grid, |p| p.child(header))
                             .child(appear(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .child(list),
+                                div().flex().flex_col().flex_1().min_h_0().child(list),
                                 if page.grid { "grid-open" } else { "list-open" },
                                 140,
                                 self.prefs.reduce_motion,
@@ -712,9 +864,10 @@ impl Render for Explorer {
                                             .text_color(rgb(c.accent))
                                             .child(self.message.clone()),
                                     )
-                                    .when(!self.layout.narrow && (!split || active_width > 420.), |bar| {
-                                        bar.child(self.timing.clone())
-                                    }),
+                                    .when(
+                                        !self.layout.narrow && (!split || active_width > 420.),
+                                        |bar| bar.child(self.timing.clone()),
+                                    ),
                             ),
                     )
                     .when_some(after, |body, pane| body.child(self.divider(cx)).child(pane))
@@ -742,6 +895,8 @@ impl Render for Explorer {
                     self.prefs.reduce_motion,
                 ))
             })
+            .children(self.activity(cx))
+            .children(self.product_panel(cx))
             .when(self.preview, |root| root.child(self.preview_overlay(cx)))
             .when_some(self.menu.as_ref(), |root, menu| {
                 root.child(self.context_menu(menu, window.viewport_size().height, cx))

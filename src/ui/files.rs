@@ -1,4 +1,5 @@
 use super::*;
+use rustfiles::locale::tr;
 
 impl Explorer {
     pub(crate) fn columns(&self) -> usize {
@@ -55,7 +56,31 @@ impl Explorer {
         let selected = self.pages[pane].selection.contains(&entry.path);
         let c = self.style;
         let name = entry.name;
+        let color = self.prefs.tags.get(&entry.path);
+        let git = self.product.git.get(&entry.path);
         self.file_control(pane, index, cx)
+            .when_some(color, |tile, color| {
+                tile.child(
+                    div()
+                        .absolute()
+                        .left_2()
+                        .top_2()
+                        .rounded_full()
+                        .bg(rgb(*color))
+                        .size(px(10.)),
+                )
+            })
+            .when_some(git, |tile, status| {
+                tile.child(
+                    div()
+                        .absolute()
+                        .left_2()
+                        .bottom_8()
+                        .bg(rgb(c.surface))
+                        .text_color(rgb(c.accent))
+                        .child(status.clone()),
+                )
+            })
             .flex_col()
             .flex_1()
             .min_w_0()
@@ -156,11 +181,11 @@ impl Explorer {
                 .unwrap_or_else(|| "—".into())
         };
         let kind = if item.is_dir {
-            "Pasta"
+            tr("Pasta")
         } else {
             path.extension()
                 .and_then(|ext| ext.to_str())
-                .unwrap_or("Arquivo")
+                .unwrap_or(tr("Arquivo"))
         };
         let size = if item.is_dir {
             "—".into()
@@ -178,13 +203,34 @@ impl Explorer {
                 item.is_dir,
                 if self.prefs.density == 1 { 17. } else { 20. },
             ))
-            .child(div().flex_1().min_w_0().truncate().child(item.name.clone()))
+            .when_some(self.prefs.tags.get(&path), |r, color| {
+                r.child(div().size(px(9.)).rounded_full().bg(rgb(*color)))
+            })
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(if page.recursive {
+                        path.strip_prefix(&page.tab.path)
+                            .unwrap_or(&path)
+                            .display()
+                            .to_string()
+                    } else {
+                        item.name.clone()
+                    }),
+            )
+            .when_some(self.product.git.get(&path), |r, s| {
+                r.child(div().text_color(rgb(self.style.accent)).child(s.clone()))
+            })
             .when(self.layout.date, |row| {
                 row.child(self.cell(modified(), self.prefs.widths.date))
             })
             .when(self.layout.kind, |row| {
                 row.child(self.cell(kind.into(), self.prefs.widths.kind))
             })
-            .when(!self.workspace.hide_sizes, |row| row.child(self.cell(size, self.prefs.widths.size).text_right()))
+            .when(!self.workspace.hide_sizes, |row| {
+                row.child(self.cell(size, self.prefs.widths.size).text_right())
+            })
     }
 }

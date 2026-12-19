@@ -6,6 +6,7 @@ mod journal;
 mod trash;
 mod worker;
 
+use crate::locale::tr;
 pub use control::{Choice, Conflict, Control, Status};
 pub use journal::Recovery;
 pub use trash::{Trash, TrashEntry};
@@ -24,7 +25,11 @@ fn private_dir(path: &Path) -> Result<(), String> {
         .create(path)
         .map_err(|e| e.to_string())?;
     if !path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
-        return Err(format!("Diretório de dados inválido · {}", path.display()));
+        return Err(crate::localized!(
+            "Diretório de dados inválido · {}",
+            "Invalid data folder · {}",
+            path.display()
+        ));
     }
     Ok(())
 }
@@ -55,13 +60,13 @@ impl Operation {
 
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Create(_) => "Nova pasta",
-            Self::NewFile(_) => "Novo arquivo",
-            Self::Trash(_) => "Enviar à lixeira",
-            Self::Duplicate(_) => "Duplicar",
-            Self::Copy(..) => "Copiar",
-            Self::Move(..) => "Mover",
-            Self::Rename(..) => "Renomear",
+            Self::Create(_) => tr("Nova pasta"),
+            Self::NewFile(_) => tr("Novo arquivo"),
+            Self::Trash(_) => tr("Enviar à lixeira"),
+            Self::Duplicate(_) => tr("Duplicar"),
+            Self::Copy(..) => tr("Copiar"),
+            Self::Move(..) => tr("Mover"),
+            Self::Rename(..) => tr("Renomear"),
         }
     }
 }
@@ -106,15 +111,32 @@ pub struct History {
 
 impl History {
     pub fn summary(&self) -> String {
-        let mut parts = vec![format!("{} · {} concluído(s)", self.title, self.completed)];
+        let mut parts = vec![crate::localized!(
+            "{} · {} concluído(s)",
+            "{} · {} completed",
+            self.title,
+            self.completed
+        )];
         if self.skipped > 0 {
-            parts.push(format!("{} ignorado(s)", self.skipped));
+            parts.push(crate::localized!(
+                "{} ignorado(s)",
+                "{} skipped",
+                self.skipped
+            ));
         }
         if self.cancelled > 0 {
-            parts.push(format!("{} cancelado(s)", self.cancelled));
+            parts.push(crate::localized!(
+                "{} cancelado(s)",
+                "{} canceled",
+                self.cancelled
+            ));
         }
         if let Some(first) = self.errors.first() {
-            parts.push(format!("{} erro(s) · {first}", self.errors.len()));
+            parts.push(crate::localized!(
+                "{} erro(s) · {first}",
+                "{} error(s) · {first}",
+                self.errors.len()
+            ));
         }
         parts.join(" · ")
     }

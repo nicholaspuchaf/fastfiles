@@ -11,6 +11,41 @@ Este checklist complementa a [especificação visual e funcional](ESPECIFICACAO.
 | P2 | Produtividade | Trabalhar com painéis, prévias, arquivos compactados e comandos avançados |
 | P3 | Integrações e experimentos | Validar cada plataforma e manter experimentos opcionais |
 
+## Menu rápido e idiomas
+
+- [x] **Menu de contexto** com faixa de ações para a seleção, grupos, dicas de atalho, menu de área vazia e acesso à paleta. O teste GPUI `quick_menu_keyboard_and_language_setting` abre com Shift+F10 e verifica Renomear e a confirmação cancelável de Excluir.
+- [x] **Português e inglês** com modo automático, preferência persistente e troca em Configurações. Testes de precedência do locale, tradução dos controles, leitura de configurações antigas e troca na interface. As capturas em 960 × 580 escuro e 700 × 520 claro foram revisadas nos dois idiomas, respectivamente inglês e português.
+- [ ] Validar outras escalas de tela, mais de uma janela em monitores diferentes e localização das mensagens fornecidas por aplicativos externos.
+
+## Etapas 2 e 3 em 19/12/2026
+
+Base local `894b89f` com alterações sem commit. Ambiente CachyOS, Hyprland, Ryzen 7 7800X3D, tmpfs. Veja o [guia de uso](README.md#operações-no-linux). Os testes abaixo usam pastas descartáveis. A captura de transferências usa dados simulados.
+
+### Operações e segurança
+
+- [x] Painel flutuante de transferências com até quatro lotes por janela, progresso, velocidade, estimativa por item e comandos de pausa, retomada e cancelamento. Verificado em captura com dois lotes e no teste de lotes independentes.
+- [x] Conflitos com ignorar, manter ambos e substituir arquivos comuns via lixeira. `conflict_choices_and_undo` cobre as três escolhas e reversão.
+- [x] Ctrl+Z e Ctrl+Y na sessão, lixeira pessoal com restauração, histórico local e avisos na interface. Testes de edição após cópia, repetição sem a origem e atalhos em GPUI.
+- [x] Movimento real entre sistemas de arquivos e verificação de bytes antes da publicação. Os testes incluem corrupção sem mudança de tamanho, links, conflito tardio e origem modificada.
+- [x] Diário com detecção de interrupções, exclusão de lotes ativos da lista e nova cópia quando a origem continua válida. Teste por liberação do lock de um lote incompleto.
+- [ ] Validar desligamento abrupto do processo durante todas as fases, disco cheio, falha de USB físico, lixeiras externas, reconciliação de lotes inteiros e limpeza assistida de temporários. A recuperação hoje é por item. Testar fechamento durante transferência e aplicar decisão de conflito ao lote pela UI.
+
+### Produtividade
+
+- [x] Dois painéis, divisor, foco e arraste entre pastas. Abas reordenáveis, destaque em janela e reabertura com Ctrl+Shift+T. Teste `tabs_panes_and_file_drag`.
+- [x] Sessão da janela principal com caminhos, divisão e aba ativa. Teste de serialização com caminho fora de UTF-8.
+- [x] Busca por digitação e recursiva, extensão, tamanho e data. Teste com arquivo oculto e link circular.
+- [x] Paleta Ctrl+Shift+P e prévia de renomeação em lote. Testes GPUI de abertura, filtro recursivo e operações inversas, teste do plano com numeração e colisão.
+- [x] Git sob demanda com Ctrl+G, incluindo teste de subpasta, item ignorado e novo.
+- [ ] Validar manualmente abertura de VS Code, Zed e editor do ambiente, etiquetas persistentes após reinício, remapeamento de atalhos e sessão com volume desconectado. Implementados na janela, sem teste ponta a ponta desses cenários.
+- [ ] Ampliar a edição de atalhos para comandos fora da paleta, permitir renomear e filtrar etiquetas, atualizar Git continuamente e suportar ciclos na renomeação em lote.
+
+### Verificação e desempenho
+
+- [x] Formatação, Clippy, 50 testes Rust incluindo os ignorados e 3 Python passaram. Capturas inspecionadas em 1280 × 720 escuro com dois painéis e transferências e 600 × 440 claro com a paleta.
+- [x] O Hyprland variou a geometria da janela. A [primeira medição](docs/performance/etapas-2-3.json) em 991 × 1025 ficou separada da referência antiga em 945 × 1025. A comparação entre a [referência](docs/performance/etapas-2-3-validacao.json) e a [repetição](docs/performance/etapas-2-3-repeticao.json) em 1900 × 508 passou com tolerância de 25%. Mediana para 100 mil entradas de 125,36 ms, P95 de rolagem de 16,71 ms, CPU em repouso de 0,084% de um núcleo e RSS de 96,81 MiB.
+- [ ] Os primeiros itens aos 110,72 ms, a mediana da rolagem de 16,67 ms e o P95 do filtro até o próximo quadro de 16,71 ms ainda ultrapassam as metas de 50, 8,33 e 16 ms. Falta comparação pareada com o Windows Explorer.
+
 ## Registro das etapas 1 e 5 em 19/12/2026
 
 Versão local baseada em `d02e154`, com alterações ainda sem commit. CachyOS, Wayland com Hyprland, Ryzen 7 7800X3D e armazenamento temporário em RAM. As caixas marcadas registram entregas verificadas. As caixas abertas incluem testes manuais pendentes mesmo quando já existe implementação.
@@ -53,7 +88,7 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 - [ ] **Validar operações em segundo plano**. Iniciar uma cópia grande, navegar e alternar abas. Conferir que o destino original continua correto e que um segundo clique não duplica a operação.
 - [ ] **Completar a recuperação de falhas**. Simular disco cheio, permissão negada, origem removida e destino criado durante a cópia. Conferir limpeza dos temporários e ausência de resultados incompletos publicados.
 - [ ] **Completar o fechamento durante uma cópia**. Oferecer espera ou cancelamento seguro. Testar encerramento inesperado e recuperação de temporários na próxima abertura.
-- [ ] **Validar as dependências externas**. Simular ausência de cp, gio e xdg-open. Mostrar o recurso afetado e manter a navegação funcional.
+- [ ] **Validar as dependências externas**. Simular ausência de Git, editores e xdg-open. A fila atual usa Rust para cópias e lixeira. Mostrar o recurso afetado e manter a navegação funcional.
 - [ ] **Validar a prioridade dos atalhos**. Enquanto um campo recebe texto, Ctrl+V deve colar texto e Delete deve editar o campo. Nenhuma operação em arquivo deve começar.
 
 ## P0 · Desempenho e regressões visuais
@@ -104,16 +139,16 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 ### Operações recuperáveis
 
 - [ ] **Completar o relatório por item nos lotes**. Já há contagem de sucessos e falhas e retomada do recorte parcial. Mostrar todos os erros, ignorados e interrupções.
-- [ ] **Implementar progresso e cancelamento** com bytes, itens e ação atual. Cancelar no meio de um arquivo grande e repetir a operação.
-- [ ] **Implementar resolução de conflitos** com ignorar, manter ambos e substituir mediante confirmação. Testar decisões individuais e aplicação ao lote.
-- [ ] **Implementar movimentação entre discos**. Concluir e verificar a cópia antes de remover a origem. Desconectar o destino e simular falha ao remover a origem.
+- [ ] **Validar na janela real progresso e cancelamento** com bytes, itens e ação atual. Cancelar no meio de um arquivo grande e repetir a operação.
+- [ ] **Validar na janela real a resolução de conflitos** com ignorar, manter ambos e substituir mediante confirmação. Testar decisões individuais e aplicação ao lote.
+- [ ] **Validar movimentação entre discos físicos**. Concluir e verificar a cópia antes de remover a origem. Desconectar o destino e simular falha ao remover a origem.
 - [ ] **Implementar histórico e Ctrl+Z** para renomear, copiar, mover, enviar à lixeira e reunir subpastas. Registrar apenas alterações concluídas. Detectar arquivos modificados desde a operação.
-- [ ] **Implementar a visão da lixeira** com origem, data, restauração e esvaziamento confirmado. Testar pasta original ausente e colisão ao restaurar.
+- [ ] **Completar a visão da lixeira** com origem, data, restauração e esvaziamento confirmado. Testar pasta original ausente e colisão ao restaurar.
 - [x] **Criar arquivo vazio e duplicar** com Ctrl+N e Ctrl+D. O teste em `operations.rs` cobre colisão, extensão, numeração e preservação do conteúdo. O GPUI em `watch.rs` confirma a criação e a duplicação por teclado sem limpar a seleção de outra aba.
 
 ### Busca, preferências e acessibilidade
 
-- [ ] **Implementar busca recursiva cancelável** por nome, extensão, tamanho e data. Trocar a consulta durante a execução e descartar resultados antigos.
+- [ ] **Validar troca rápida durante busca recursiva cancelável** por nome, extensão, tamanho e data. Trocar a consulta durante a execução e descartar resultados antigos.
 - [ ] **Estender preferências persistentes** a atalhos e sessão. Já persistem tema, densidade, zoom, colunas, favoritos, efeitos e painéis. Testar arquivo indisponível para escrita.
 - [ ] **Implementar restauração de sessão** com abas, pasta ativa e rolagem. Reiniciar após remover uma pasta ou desconectar um disco.
 - [ ] **Implementar acessibilidade** com foco visível, ordem de Tab, nomes acessíveis, dicas e alto contraste. Completar uma cópia usando apenas teclado e testar com leitor de tela.
@@ -122,16 +157,16 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 
 ## P2 · Produtividade e recursos da referência
 
-- [ ] **Implementar abas arrastáveis e janelas independentes**. Reordenar, destacar, reunir e reabrir abas fechadas mantendo histórico e rolagem.
-- [ ] **Implementar dois painéis** com divisor ajustável e foco independente. Copiar entre painéis, inverter lados e fechar um deles durante uma leitura.
+- [ ] **Completar abas arrastáveis e janelas independentes**. Reordenar, destacar, reunir e reabrir abas fechadas mantendo histórico e rolagem.
+- [ ] **Completar testes de dois painéis** com divisor ajustável e foco independente. Copiar entre painéis, inverter lados e fechar um deles durante uma leitura.
 - [ ] **Estender a prévia rápida com Espaço** a áudio, vídeo, PDF e compactados. Já há imagens estáticas e texto UTF-8, incluindo código.
 - [ ] **Implementar painel lateral de prévia**. Já existe cache limitado de imagens. Validar invalidação após alteração externa e arquivos corrompidos ou muito grandes.
 - [ ] **Implementar navegação em ZIP, 7z, RAR, tar, tar.zst e ISO**. Documentar leitura, extração, edição e senha por formato. Testar arquivo criptografado, senha incorreta e formato somente leitura.
 - [ ] **Implementar extração segura**. Testar caminhos absolutos, segmentos ascendentes, links externos e expansão excessiva. Garantir que nenhum arquivo saia do destino escolhido.
 - [ ] **Implementar criação e edição de compactados** nos formatos compatíveis. Reabrir e verificar o conteúdo. Interromper a gravação e conferir o original.
-- [ ] **Implementar paleta de comandos** com Ctrl+Shift+P e atalhos configuráveis. Reutilizar as ações da interface e detectar teclas duplicadas.
+- [ ] **Validar personalização na paleta de comandos** com Ctrl+Shift+P e atalhos configuráveis. Reutilizar as ações da interface e detectar teclas duplicadas.
 - [ ] **Implementar etiquetas coloridas** com nomes e filtros. Testar persistência após renomear, mover e reiniciar.
-- [ ] **Implementar renomeação em lote** com prévia, numeração e substituição. Testar colisões, troca de nomes entre dois arquivos e desfazer parcial.
+- [ ] **Completar renomeação em lote** com prévia, numeração e substituição. Testar colisões, troca de nomes entre dois arquivos e desfazer parcial.
 - [ ] **Implementar coluna Git** para itens modificados, novos, ignorados e em conflito. Testar repositório grande, submódulos e pasta fora do Git.
 - [ ] **Implementar reunião de subpastas em um nível** com prévia e mapa de origens. Resolver nomes repetidos e validar restauração da árvore com Ctrl+Z.
 - [ ] **Implementar conversão pelo menu de contexto e menu radial** com botão do meio. Definir combinações suportadas para imagens, áudio, vídeo, documentos, planilhas e compactados. Conferir saída e preservação do original.

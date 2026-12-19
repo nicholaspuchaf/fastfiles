@@ -73,11 +73,11 @@ pub fn visible(
     loading: bool,
 ) -> Vec<usize> {
     let query = query.to_lowercase();
+    let terms: Vec<_> = query.split_whitespace().map(Term::parse).collect();
     let mut indices: Vec<_> = (0..entries.len())
         .filter(|&i| {
             let name = &entries[i].name;
-            (hidden || !name.starts_with('.'))
-                && (query.is_empty() || name.to_lowercase().contains(&query))
+            (hidden || !name.starts_with('.')) && terms.iter().all(|term| term.matches(&entries[i]))
         })
         .collect();
     if loading || (sort == SortKey::Name && !reverse) {
@@ -106,6 +106,78 @@ pub fn visible(
     indices
 }
 
+enum Term<'a> {
+    Name(&'a str),
+    Extension(&'a str),
+    Size(&'a str, u64),
+    Date(&'a str, chrono::NaiveDate),
+}
+fn compare<T: Ord>(left: T, operator: &str, right: T) -> bool {
+    match operator {
+        ">" => left > right,
+        "<" => left < right,
+        ">=" => left >= right,
+        "<=" => left <= right,
+        _ => left == right,
+    }
+}
+impl<'a> Term<'a> {
+    fn parse(raw: &'a str) -> Self {
+        let Some((kind, value)) = raw.split_once(':') else {
+            return Self::Name(raw);
+        };
+        let val = value.trim_start_matches(['>', '<', '=']);
+        let op = &value[..value.len() - val.len()];
+        match kind {
+            "ext" => Self::Extension(val.trim_start_matches('.')),
+            "data" | "date" => chrono::NaiveDate::parse_from_str(val, "%Y-%m-%d")
+                .map(|d| Self::Date(op, d))
+                .unwrap_or(Self::Name(raw)),
+            "tam" | "size" => {
+                let unit = val.trim_start_matches(|c: char| c.is_ascii_digit());
+                let factor = match unit {
+                    "kb" => 1000,
+                    "mb" => 1000000,
+                    "gb" => 1000000000,
+                    "kib" => 1024,
+                    "mib" => 1048576,
+                    "gib" => 1073741824,
+                    "" | "b" => 1,
+                    _ => return Self::Name(raw),
+                };
+                val[..val.len() - unit.len()]
+                    .parse::<u64>()
+                    .ok()
+                    .and_then(|v| v.checked_mul(factor))
+                    .map(|v| Self::Size(op, v))
+                    .unwrap_or(Self::Name(raw))
+            }
+            _ => Self::Name(raw),
+        }
+    }
+    fn matches(&self, e: &Entry) -> bool {
+        match self {
+            Self::Name(s) => e.name.to_lowercase().contains(s),
+            Self::Extension(s) => {
+                !e.is_dir
+                    && e.path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| {
+                            s.split(',').any(|wanted| ext.eq_ignore_ascii_case(wanted))
+                        })
+            }
+            Self::Size(op, size) => !e.is_dir && compare(e.size, op, *size),
+            Self::Date(op, date) => e.modified.is_some_and(|t| {
+                compare(
+                    chrono::DateTime::<chrono::Local>::from(t).date_naive(),
+                    op,
+                    *date,
+                )
+            }),
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

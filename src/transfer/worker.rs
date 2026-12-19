@@ -1,4 +1,5 @@
 use super::{journal::Journal, Choice, Control, Outcome, Request, Store, TrashEntry};
+use crate::locale::tr;
 use crate::operations::{exists, keep_both, Operation, Stage, Stamp};
 use std::path::{Path, PathBuf};
 
@@ -26,21 +27,21 @@ pub(super) fn process(
             Ok(true) => worker.result.history.completed += 1,
             Ok(false) => {
                 worker.result.history.skipped += 1;
-                worker
-                    .result
-                    .history
-                    .details
-                    .push(format!("Ignorado · {}", op.source().display()));
+                worker.result.history.details.push(crate::localized!(
+                    "Ignorado · {}",
+                    "Skipped · {}",
+                    op.source().display()
+                ));
                 worker.result.remaining.push(request);
             }
             Err(error) => {
                 if control.status().cancelled {
                     worker.result.history.cancelled = count - worker.index;
-                    worker
-                        .result
-                        .history
-                        .details
-                        .push(format!("Cancelado · {}", op.source().display()));
+                    worker.result.history.details.push(crate::localized!(
+                        "Cancelado · {}",
+                        "Canceled · {}",
+                        op.source().display()
+                    ));
                     worker.result.remaining.push(request);
                     worker.result.remaining.extend(iter);
                     break;
@@ -78,7 +79,7 @@ impl Worker<'_> {
         let source = request.operation.source();
         if let Some(expected) = &request.expected {
             expected.check(source, true).map_err(|_| {
-                "O item foi alterado ou removido desde a operação. Nada foi sobrescrito."
+                tr("O item foi alterado ou removido desde a operação. Nada foi sobrescrito.")
             })?;
         }
         if let Some(entry) = &request.restore {
@@ -86,7 +87,7 @@ impl Worker<'_> {
         }
         let mut op = match &request.operation {
             Operation::Trash(path) => {
-                self.to_trash(path)?;
+                self.send_to_trash(path)?;
                 return Ok(true);
             }
             Operation::Duplicate(path) => Operation::Copy(path.clone(), keep_both(path, path)?),
@@ -95,7 +96,7 @@ impl Worker<'_> {
         let target = op.target().unwrap().to_owned();
         let creating = matches!(op, Operation::NewFile(_) | Operation::Create(_));
         if !creating && source == target {
-            return Err("O item já está nessa pasta.".into());
+            return Err(tr("O item já está nessa pasta.").into());
         }
         let mut replaced = None;
         if exists(&target)? {
@@ -116,12 +117,17 @@ impl Worker<'_> {
                 Choice::KeepBoth => op = retarget(op, keep_both(source, &target)?),
                 Choice::Replace => {
                     before.check(&target, false)?;
-                    self.to_trash(&target)?;
+                    self.send_to_trash(&target)?;
                     replaced = Some(target);
                 }
             }
             if let Some(original) = original {
-                original.check(source, false)?;
+                if let Err(error) = original.check(source, false) {
+                    if let Some(previous) = &replaced {
+                        self.rollback_replacement(previous);
+                    }
+                    return Err(error);
+                }
             }
         }
 
@@ -155,7 +161,7 @@ impl Worker<'_> {
         }
     }
 
-    fn to_trash(&mut self, path: &Path) -> Result<(), String> {
+    fn send_to_trash(&mut self, path: &Path) -> Result<(), String> {
         let entry = self.store.trash.reserve(path)?;
         let op = Operation::Move(path.to_owned(), entry.stored.clone());
         if let Err(error) = self.execute(&op, Some(&entry), None) {
@@ -173,7 +179,7 @@ impl Worker<'_> {
     ) -> Result<(), String> {
         self.control.wait()?;
         let source = op.source();
-        let target = op.target().ok_or("Destino inválido.")?;
+        let target = op.target().ok_or(tr("Destino inválido."))?;
         // Mover a pasta do diário durante uma operação invalidaria a recuperação.
         if source.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
             let original = source.canonicalize().map_err(|e| e.to_string())?;
@@ -184,7 +190,7 @@ impl Worker<'_> {
                 .map_err(|e| e.to_string())?
                 .starts_with(&original)
             {
-                return Err("A pasta contém o diário ativo do Rustfiles.".into());
+                return Err(tr("A pasta contém o diário ativo do Rustfiles.").into());
             }
         }
         self.journal.before(self.index, op)?;
@@ -201,8 +207,9 @@ impl Worker<'_> {
                 self.result
                     .changed_folders
                     .extend(target.parent().map(Path::to_owned));
-                self.result.history.details.push(format!(
+                self.result.history.details.push(crate::localized!(
                     "Destino publicado · Confira a origem e {}",
+                    "Destination published · Check the original and {}",
                     target.display()
                 ));
             }
@@ -210,8 +217,9 @@ impl Worker<'_> {
         }
         if let Some(entry) = restoring {
             if let Err(error) = self.store.trash.forget(entry) {
-                self.result.history.errors.push(format!(
-                    "Restaurado, mas a lixeira não pôde ser atualizada · {error}"
+                self.result.history.errors.push(crate::localized!(
+                    "Restaurado, mas a lixeira não pôde ser atualizada · {error}",
+                    "Restored, but could not update trash · {error}"
                 ));
             }
         }
@@ -227,7 +235,7 @@ impl Worker<'_> {
                 .push((source.to_owned(), target.to_owned()));
         }
         let description = if trash.is_some() {
-            format!("Lixeira · {}", source.display())
+            crate::localized!("Lixeira · {}", "Trash · {}", source.display())
         } else if matches!(op, Operation::Create(_) | Operation::NewFile(_)) || restoring.is_some()
         {
             target.display().to_string()
@@ -252,11 +260,10 @@ impl Worker<'_> {
                 inverse.expected = Some(stamp);
                 self.result.inverse.push(inverse);
             }
-            Err(error) => self
-                .result
-                .history
-                .errors
-                .push(format!("Não foi possível registrar Desfazer · {error}")),
+            Err(error) => self.result.history.errors.push(crate::localized!(
+                "Não foi possível registrar Desfazer · {error}",
+                "Could not record undo · {error}"
+            )),
         }
         Ok(())
     }

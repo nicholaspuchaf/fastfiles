@@ -2,6 +2,7 @@
 //! estar livre desde o início para que a fila execute em qualquer ordem.
 //! O motor repete a garantia de exclusividade na hora do rename.
 
+use crate::locale::tr;
 use crate::operations::{exists, Operation};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -19,14 +20,17 @@ impl RenamePlan {
     pub fn new(sources: &[PathBuf], pattern: &str, find: &str, replacement: &str) -> Self {
         let mut plan = Self::default();
         if sources.is_empty() {
-            plan.errors.push("Selecione pelo menos um item.".into());
+            plan.errors.push(tr("Selecione pelo menos um item.").into());
             return plan;
         }
         let parts = match parse(pattern) {
             Ok(parts) => parts,
             Err(error) => {
                 plan.errors.push(error);
-                plan.changes = sources.iter().map(|source| (source.clone(), source.clone())).collect();
+                plan.changes = sources
+                    .iter()
+                    .map(|source| (source.clone(), source.clone()))
+                    .collect();
                 return plan;
             }
         };
@@ -41,36 +45,49 @@ impl RenamePlan {
                 Ok(target) => target,
                 Err(error) => {
                     plan.errors.push(format!("{} · {error}", source.display()));
-                    plan.changes.push((source.clone(),source.clone()));
+                    plan.changes.push((source.clone(), source.clone()));
                     continue;
                 }
             };
             let parent = source.parent().expect("project validou o nome");
-            let resolved = parents.entry(parent).or_insert_with(|| {
-                parent.canonicalize().unwrap_or_else(|_| parent.to_owned())
-            });
+            let resolved = parents
+                .entry(parent)
+                .or_insert_with(|| parent.canonicalize().unwrap_or_else(|_| parent.to_owned()));
             let from = resolved.join(source.file_name().unwrap());
             let to = resolved.join(target.file_name().unwrap());
             if !selected.insert(from) {
-                plan.errors.push(format!("Origem repetida: {}", source.display()));
+                plan.errors.push(crate::localized!(
+                    "Origem repetida: {}",
+                    "Repeated source: {}",
+                    source.display()
+                ));
             }
             if !destinations.insert(to) {
-                plan.errors.push(format!("Destino repetido: {}", target.display()));
+                plan.errors.push(crate::localized!(
+                    "Destino repetido: {}",
+                    "Repeated destination: {}",
+                    target.display()
+                ));
             } else if source != &target {
                 match exists(&target) {
-                    Ok(true) => plan.errors.push(format!("Destino ocupado: {}", target.display())),
+                    Ok(true) => plan.errors.push(crate::localized!(
+                        "Destino ocupado: {}",
+                        "Destination taken: {}",
+                        target.display()
+                    )),
                     Err(error) => plan.errors.push(format!("{} · {error}", target.display())),
                     Ok(false) => {}
                 }
             }
-            plan.changes.push((source.clone(),target));
+            plan.changes.push((source.clone(), target));
         }
         let original: HashSet<_> = sources.iter().map(PathBuf::as_path).collect();
         for (parent, resolved) in parents {
             if parent.ancestors().any(|path| original.contains(path))
                 || resolved.ancestors().any(|path| selected.contains(path))
             {
-                plan.errors.push("Renomeie a pasta e seus itens em lotes separados.".into());
+                plan.errors
+                    .push(tr("Renomeie a pasta e seus itens em lotes separados.").into());
                 break;
             }
         }
@@ -81,12 +98,14 @@ impl RenamePlan {
         if let Some(error) = self.errors.first() {
             return Err(error.clone());
         }
-        let operations: Vec<_> = self.changes.iter()
-            .filter(|(source,target)| source != target)
-            .map(|(source,target)| Operation::Rename(source.clone(), target.clone()))
+        let operations: Vec<_> = self
+            .changes
+            .iter()
+            .filter(|(source, target)| source != target)
+            .map(|(source, target)| Operation::Rename(source.clone(), target.clone()))
             .collect();
         if operations.is_empty() {
-            return Err("O padrão mantém todos os nomes.".into());
+            return Err(tr("O padrão mantém todos os nomes.").into());
         }
         Ok(operations)
     }
@@ -104,17 +123,24 @@ fn parse(mut pattern: &str) -> Result<Vec<Part<'_>>, String> {
     while let Some(start) = pattern.find(['{', '}']) {
         let (text, rest) = pattern.split_at(start);
         let Some((field, tail)) = rest.strip_prefix('{').and_then(|s| s.split_once('}')) else {
-            return Err("Confira as chaves do padrão.".into());
+            return Err(tr("Confira as chaves do padrão.").into());
         };
         parts.push(Part::Text(text));
         parts.push(match field {
-            "nome" => Part::Name,
+            "nome" | "name" => Part::Name,
             "ext" => Part::Extension,
             "n" => Part::Number(1),
             _ => {
-                let width = field.strip_prefix("n:").and_then(|s| s.parse::<usize>().ok())
+                let width = field
+                    .strip_prefix("n:")
+                    .and_then(|s| s.parse::<usize>().ok())
                     .filter(|width| (1..=20).contains(width))
-                    .ok_or_else(|| format!("Campo inválido: {{{field}}}"))?;
+                    .ok_or_else(|| {
+                        crate::localized!(
+                            "Campo inválido: {{{field}}}",
+                            "Invalid field: {{{field}}}"
+                        )
+                    })?;
                 Part::Number(width)
             }
         });
@@ -131,9 +157,15 @@ fn project(
     find: &str,
     replacement: &str,
 ) -> Result<PathBuf, String> {
-    let name = source.file_name().ok_or("Origem inválida.")?.as_bytes();
-    let metadata = source.symlink_metadata().map_err(|error| error.to_string())?;
-    let stem = if metadata.is_dir() { name } else { source.file_stem().unwrap().as_bytes() };
+    let name = source.file_name().ok_or(tr("Origem inválida."))?.as_bytes();
+    let metadata = source
+        .symlink_metadata()
+        .map_err(|error| error.to_string())?;
+    let stem = if metadata.is_dir() {
+        name
+    } else {
+        source.file_stem().unwrap().as_bytes()
+    };
     let extension = &name[stem.len()..];
     let mut result = Vec::new();
     for part in parts {
@@ -144,13 +176,16 @@ fn project(
             Part::Name => append_name(&mut result, stem, find.as_bytes(), replacement.as_bytes()),
         }
         if result.len() > 255 {
-            return Err("O nome excede 255 bytes.".into());
+            return Err(tr("O nome excede 255 bytes.").into());
         }
     }
-    if result.is_empty() || matches!(result.as_slice(), b"." | b"..")
-        || result.iter().any(|byte| matches!(*byte, b'/' | 0 | b'\n' | b'\r'))
+    if result.is_empty()
+        || matches!(result.as_slice(), b"." | b"..")
+        || result
+            .iter()
+            .any(|byte| matches!(*byte, b'/' | 0 | b'\n' | b'\r'))
     {
-        return Err("O padrão gera um nome inválido.".into());
+        return Err(tr("O padrão gera um nome inválido.").into());
     }
     Ok(source.with_file_name(OsString::from_vec(result)))
 }

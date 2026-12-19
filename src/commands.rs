@@ -1,4 +1,5 @@
 use super::*;
+use rustfiles::locale::tr;
 use rustfiles::operations::Operation;
 use std::path::{Component, Path};
 
@@ -13,7 +14,7 @@ pub(super) fn item_count(count: usize) -> String {
     if count == 1 {
         "1 item".into()
     } else {
-        format!("{count} itens")
+        rustfiles::localized!("{count} itens", "{count} items")
     }
 }
 
@@ -22,68 +23,9 @@ fn destination(folder: &Path, name: &str) -> Result<PathBuf, String> {
     if !matches!(path.components().next(), Some(Component::Normal(_)))
         || name.contains(['/', '\0', '\n', '\r'])
     {
-        return Err("Digite um nome válido, sem barras.".into());
+        return Err(tr("Digite um nome válido, sem barras.").into());
     }
     Ok(folder.join(path))
-}
-
-struct BatchResult {
-    completed: usize,
-    changed_folders: HashSet<PathBuf>,
-    failures: Vec<(PathBuf, String)>,
-}
-
-impl BatchResult {
-    fn message(&self) -> String {
-        let Some((path, error)) = self.failures.first() else {
-            return format!("Concluído · {}", item_count(self.completed));
-        };
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        format!(
-            "{} concluídos · {} falhas · {name}: {error}",
-            self.completed,
-            self.failures.len()
-        )
-    }
-}
-
-fn run_batch(operations: Vec<Operation>) -> BatchResult {
-    let mut result = BatchResult {
-        completed: 0,
-        changed_folders: HashSet::new(),
-        failures: Vec::new(),
-    };
-    for operation in operations {
-        let path = match &operation {
-            Operation::Create(path)
-            | Operation::NewFile(path)
-            | Operation::Duplicate(path)
-            | Operation::Rename(path, _)
-            | Operation::Move(path, _)
-            | Operation::Copy(path, _)
-            | Operation::Trash(path) => path.clone(),
-        };
-        let target = match &operation {
-            Operation::Copy(_, target)
-            | Operation::Move(_, target)
-            | Operation::Rename(_, target) => target.parent().map(Path::to_owned),
-            _ => None,
-        };
-        let modifies_source = !matches!(operation, Operation::Copy(..));
-        match operation.run() {
-            Ok(()) => {
-                result.completed += 1;
-                result.changed_folders.extend(target);
-                if modifies_source {
-                    result
-                        .changed_folders
-                        .extend(path.parent().map(Path::to_owned));
-                }
-            }
-            Err(error) => result.failures.push((path, error)),
-        }
-    }
-    result
 }
 
 impl Explorer {
@@ -104,9 +46,9 @@ impl Explorer {
     ) -> Result<(), String> {
         let page = &self.pages[self.active];
         let folder = &page.tab.path;
-        let selected = || page.selected.clone().ok_or("Selecione um item.");
+        let selected = || page.selected.clone().ok_or(tr("Selecione um item."));
         if self.busy {
-            return Err("Aguarde a operação atual.".into());
+            return Err(tr("Aguarde a operação atual.").into());
         }
         self.message.clear();
         let operations = match action {
@@ -126,7 +68,8 @@ impl Explorer {
                     Action::Create => Field::Create,
                     Action::NewFile => Field::NewFile,
                     Action::Rename if page.selection.len() > 1 => {
-                        return Err("Selecione apenas um item para renomear.".into());
+                        self.batch_preview("{nome}-{n:03}{ext}".into(), cx);
+                        return Ok(());
                     }
                     Action::Rename => Field::Rename,
                     _ => Field::Trash,
@@ -138,7 +81,7 @@ impl Explorer {
                 } else {
                     selected()?
                         .file_name()
-                        .ok_or("Origem inválida.")?
+                        .ok_or(tr("Origem inválida."))?
                         .to_string_lossy()
                         .into_owned()
                 };
@@ -174,11 +117,11 @@ impl Explorer {
         let mut operations = Vec::with_capacity(paths.len());
         for path in paths {
             if folder.starts_with(path) {
-                return Err("Escolha um destino fora da origem.".into());
+                return Err(tr("Escolha um destino fora da origem.").into());
             }
-            let target = folder.join(path.file_name().ok_or("Origem inválida.")?);
+            let target = folder.join(path.file_name().ok_or(tr("Origem inválida."))?);
             if path == &target {
-                return Err("O item já está nessa pasta.".into());
+                return Err(tr("O item já está nessa pasta.").into());
             }
             operations.push(if mode != Transfer::Copy {
                 Operation::Move(path.clone(), target)
@@ -189,65 +132,23 @@ impl Explorer {
         self.start_batch(operations, mode == Transfer::PasteCut, cx)
     }
 
-    fn start_batch(
+    pub(crate) fn start_batch(
         &mut self,
         operations: Vec<Operation>,
-        cut_from_clipboard: bool,
+        cut: bool,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        if self.busy {
-            return Err("Aguarde a operação atual.".into());
-        }
-        if operations.is_empty() {
-            return Err("Selecione um item.".into());
-        }
-        self.busy = true;
-        self.editing = None;
-        self.message = format!("Processando · {}", item_count(operations.len()));
-        let task = cx
-            .background_executor()
-            .spawn(async move { run_batch(operations) });
-        cx.spawn(async move |view, cx| {
-            let result = task.await;
-            let _ = view.update(cx, |app, cx| {
-                app.busy = false;
-                app.message = result.message();
-                // Repetir Ctrl+V após um recorte parcial só tenta os itens pendentes.
-                if cut_from_clipboard {
-                    let remaining: Vec<_> =
-                        result.failures.into_iter().map(|(path, _)| path).collect();
-                    app.local_clipboard = !remaining.is_empty();
-                    app.clipboard = (!remaining.is_empty()).then_some((remaining, true));
-                }
-                // O monitor incorpora estas pastas no próximo ciclo, mesmo sem inotify.
-                app.changed_folders.extend(result.changed_folders);
-                cx.notify();
-            });
-        })
-        .detach();
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{run_batch, Operation};
-
-    #[test]
-    fn partial_move_reports_only_failed_sources() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let source = root.join("file");
-        let missing = root.join("missing");
-        let target = root.join("target");
-        std::fs::write(&source, b"content").unwrap();
-        let result = run_batch(vec![
-            Operation::Move(missing.clone(), target.clone()),
-            Operation::Move(source, target.clone()),
-        ]);
-        assert_eq!(result.completed, 1);
-        assert_eq!(result.failures.len(), 1);
-        assert_eq!(result.failures[0].0, missing);
-        assert_eq!(std::fs::read(target).unwrap(), b"content");
+        let title = operations
+            .first()
+            .ok_or(tr("Selecione um item."))?
+            .label()
+            .to_string();
+        self.enqueue(
+            operations.into_iter().map(Into::into).collect(),
+            title,
+            0,
+            cut,
+            cx,
+        )
     }
 }

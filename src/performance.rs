@@ -36,7 +36,11 @@ impl Timing {
     pub fn label(&self) -> String {
         let mut parts = Vec::new();
         if let Some(first) = self.first {
-            parts.push(format!("Primeiros {} ms", first.as_millis()));
+            parts.push(rustfiles::localized!(
+                "Primeiros {} ms",
+                "First {} ms",
+                first.as_millis()
+            ));
         }
         if let Some(total) = self.total {
             parts.push(format!("Total {} ms", total.as_millis()));

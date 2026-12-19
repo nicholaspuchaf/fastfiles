@@ -2,6 +2,7 @@
 // próprio, sem interpretar texto comum da área de transferência como caminho.
 use super::*;
 use crate::commands::Transfer;
+use rustfiles::locale::tr;
 use std::{io::Write, process::Stdio};
 use url::Url;
 
@@ -15,7 +16,7 @@ fn encode(paths: &[PathBuf], cut: bool) -> Result<String, String> {
         String::new()
     };
     for path in paths {
-        let uri = Url::from_file_path(path).map_err(|_| "Caminho inválido.")?;
+        let uri = Url::from_file_path(path).map_err(|_| tr("Caminho inválido."))?;
         data.push_str(uri.as_str());
         data.push_str(if cut { "\n" } else { "\r\n" });
     }
@@ -28,29 +29,29 @@ fn decode(data: &str, gnome: bool) -> Result<(Vec<PathBuf>, bool), String> {
         match lines.next() {
             Some("cut") => true,
             Some("copy") => false,
-            _ => return Err("Operação da área de transferência inválida.".into()),
+            _ => return Err(tr("Operação da área de transferência inválida.").into()),
         }
     } else {
         false
     };
     let mut paths = vec![];
     for line in lines.filter(|line| !line.is_empty() && !line.starts_with('#')) {
-        let uri = Url::parse(line).map_err(|_| "URI inválida.")?;
+        let uri = Url::parse(line).map_err(|_| tr("URI inválida."))?;
         if uri.scheme() != "file"
             || uri.host().is_some()
             || uri.fragment().is_some()
             || uri.query().is_some()
         {
-            return Err("Somente arquivos locais são aceitos.".into());
+            return Err(tr("Somente arquivos locais são aceitos.").into());
         }
-        let path = uri.to_file_path().map_err(|_| "Caminho inválido.")?;
+        let path = uri.to_file_path().map_err(|_| tr("Caminho inválido."))?;
         if path.file_name().is_none() || path.as_os_str().as_encoded_bytes().contains(&0) {
-            return Err("Caminho inválido.".into());
+            return Err(tr("Caminho inválido.").into());
         }
         paths.push(path);
     }
     if paths.is_empty() {
-        return Err("Copie arquivos antes de colar.".into());
+        return Err(tr("Copie arquivos antes de colar.").into());
     }
     Ok((paths, cut))
 }
@@ -80,12 +81,12 @@ fn read() -> Result<(Vec<PathBuf>, bool), String> {
             .output()
             .map_err(|e| format!("wl-paste: {e}"))?;
         if output.status.success() {
-            let data =
-                std::str::from_utf8(&output.stdout).map_err(|_| "Lista de arquivos inválida.")?;
+            let data = std::str::from_utf8(&output.stdout)
+                .map_err(|_| tr("Lista de arquivos inválida."))?;
             return decode(data, mime == GNOME);
         }
     }
-    Err("A área de transferência não contém arquivos locais.".into())
+    Err(tr("A área de transferência não contém arquivos locais.").into())
 }
 
 impl Explorer {
@@ -102,11 +103,12 @@ impl Explorer {
             let _ = view.update(cx, |app, cx| {
                 app.busy = false;
                 app.local_clipboard = !system;
-                let scope = if system { "" } else { " só no Rustfiles" };
-                app.message = format!(
+                let scope = if system { "" } else { tr(" só no Rustfiles") };
+                app.message = rustfiles::localized!(
                     "{} para {}{scope} · Ctrl+V",
+                    "{} to {}{scope} · Ctrl+V",
                     crate::commands::item_count(paths.len()),
-                    if cut { "mover" } else { "copiar" }
+                    if cut { tr("mover") } else { tr("copiar") }
                 );
                 app.clipboard = Some((paths, cut));
                 cx.notify();
@@ -124,7 +126,7 @@ impl Explorer {
             let (paths, cut) = self
                 .clipboard
                 .clone()
-                .ok_or("Copie arquivos antes de colar.")?;
+                .ok_or(tr("Copie arquivos antes de colar."))?;
             return self.transfer(
                 &paths,
                 &folder,
@@ -150,10 +152,10 @@ impl Explorer {
                             .as_ref()
                             .is_some_and(|(original, was_cut)| *was_cut && *original == paths);
                     if cut && !own_cut {
-                        return Err(
-                            "Recorte externo não confirmado. Use Copiar no aplicativo de origem."
-                                .into(),
-                        );
+                        return Err(tr(
+                            "Recorte externo não confirmado. Use Copiar no aplicativo de origem.",
+                        )
+                        .into());
                     }
                     app.transfer(
                         &paths,

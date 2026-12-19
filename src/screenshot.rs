@@ -13,6 +13,7 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Resolução fora dos limites de 320x240 a 4096x4096".into());
     }
     let folder = std::path::absolute(args.next().unwrap_or_else(|| ".".into()))?;
+    let mut settings = false;
     let mut details = false;
     let mut menu = false;
     let mut selection = Vec::new();
@@ -20,8 +21,13 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
     let mut preview = false;
     let mut opaque = false;
     let mut split = None;
+    let mut transfers = false;
+    let mut palette = false;
     while let Some(option) = args.next() {
         match option.as_str() {
+            "--transfers" => transfers = true,
+            "--palette" => palette = true,
+            "--settings" => settings = true,
             "--details" => details = true,
             "--menu" => menu = true,
             "--grid" => grid = true,
@@ -86,7 +92,34 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
             if preview && view.pages[view.active].selected.is_none() {
                 return Err("Use --preview com --select".into());
             }
+            view.settings = settings;
+            view.prefs.language = cx.global::<InterfaceLanguage>().0;
             view.preview = preview;
+            if transfers {
+                use rustfiles::transfer::{Control, Status};
+                for (id, from, to, total, bytes, rate) in [
+                    (1, "Projects", "Backup", 2000, 1280, 485),
+                    (2, "Downloads", "External SSD", 50000, 12000, 320),
+                ] {
+                    view.jobs.jobs.push(crate::transfers::Job {
+                        id,
+                        all: false,
+                        control: Control::example(Status {
+                            name: from.into(),
+                            destination: to.into(),
+                            item: 1,
+                            count: 1,
+                            total: total * 1048576,
+                            bytes: bytes * 1048576,
+                            bytes_per_second: f64::from(rate) * 1048576.,
+                            ..Default::default()
+                        }),
+                    });
+                }
+            }
+            if palette {
+                view.product.open = true;
+            }
             view.layout =
                 ui::design::Layout::new(width as f32, &view.prefs, details && width >= 1000);
             view.scroll_to_selection();
@@ -232,6 +265,66 @@ mod tests {
                 std::fs::read_to_string(folder.join("destino").join(name)).unwrap(),
                 name
             );
+        }
+    }
+
+    #[gpui::test]
+    fn palette_undo_redo_and_batch(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(dir.path().into()));
+            app.prefs = Default::default();
+            app
+        });
+        cx.simulate_keystrokes("ctrl-shift-p");
+        assert!(view.read_with(cx, |v, _| v.product.open));
+        cx.simulate_keystrokes("escape ctrl-n a enter");
+        cx.run_until_parked();
+        assert!(dir.path().join("a").is_file());
+        cx.simulate_keystrokes("ctrl-z");
+        cx.run_until_parked();
+        assert!(!dir.path().join("a").exists());
+        cx.simulate_keystrokes("ctrl-y");
+        cx.run_until_parked();
+        assert!(dir.path().join("a").is_file());
+        cx.simulate_keystrokes("ctrl-shift-f");
+        assert!(view.read_with(cx, |v, _| v.pages[0].recursive));
+    }
+
+    #[gpui::test]
+    fn quick_menu_keyboard_and_language_setting(cx: &mut gpui::TestAppContext) {
+        use rustfiles::locale::Language;
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("Nome"), "test").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(root.path().into()));
+            app.save = tx;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while app.pages[0].tab.listing.loading {
+                assert!(Instant::now() < deadline);
+                app.pages[0].tab.listing.poll();
+                std::thread::yield_now();
+            }
+            app.filter_rows();
+            app.select(0, false, false);
+            app
+        });
+        cx.simulate_keystrokes("shift-f10 up right right enter");
+        assert!(
+            view.read_with(cx, |v, _| v.editing == Some(crate::Field::Rename)
+                && v.draft == "Nome")
+        );
+        cx.simulate_keystrokes("escape shift-f10 up left enter");
+        assert!(view.read_with(cx, |v, _| v.editing == Some(crate::Field::Trash)));
+        cx.simulate_keystrokes("escape");
+        assert!(root.path().join("Nome").exists());
+        for lang in [Language::English, Language::Portuguese, Language::System] {
+            view.update(cx, |app, cx| {
+                app.dispatch(crate::Action::Language(lang), cx)
+            });
+            assert_eq!(rx.try_recv().unwrap().language, lang);
+            assert_eq!(view.read_with(cx, |v, _| v.prefs.language), lang);
         }
     }
 }

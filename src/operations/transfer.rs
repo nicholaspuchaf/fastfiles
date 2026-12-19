@@ -5,6 +5,7 @@
 use super::snapshot::{Item, Kind, Stamp, Tree};
 use super::staging::Staging;
 use super::{describe_error, exists, rename, sync_parent, Callback, Progress, Stage};
+use crate::locale::tr;
 use std::collections::HashMap;
 use std::fs::{self, File, Permissions};
 use std::io::{Read, Write};
@@ -20,9 +21,9 @@ pub(super) fn copy(
     callback: &mut Callback<'_>,
 ) -> Result<(), String> {
     if exists(target)? {
-        return Err("Já existe um item com esse nome.".into());
+        return Err(tr("Já existe um item com esse nome.").into());
     }
-    let parent = target.parent().ok_or("Destino inválido.")?;
+    let parent = target.parent().ok_or(tr("Destino inválido."))?;
     let original_metadata = source.symlink_metadata().map_err(describe_error)?;
     if original_metadata.is_dir() {
         let original = source.canonicalize().map_err(describe_error)?;
@@ -31,7 +32,7 @@ pub(super) fn copy(
             .map_err(describe_error)?
             .starts_with(original)
         {
-            return Err("A pasta de destino está dentro da origem.".into());
+            return Err(tr("A pasta de destino está dentro da origem.").into());
         }
     }
 
@@ -70,8 +71,13 @@ pub(super) fn copy(
     // Ao mover uma pasta entre pais, Linux exige escrita para atualizar "..".
     // A raiz é a última pasta verificada. Seu descritor permanece válido após rename.
     let read_only_root = if original_metadata.is_dir() && stamps[0].mode & 0o200 == 0 {
-        let folder = protected.0.pop().ok_or("Pasta protegida indisponível.")?;
-        folder.set_permissions(Permissions::from_mode(0o700)).map_err(describe_error)?;
+        let folder = protected
+            .0
+            .pop()
+            .ok_or(tr("Pasta protegida indisponível."))?;
+        folder
+            .set_permissions(Permissions::from_mode(0o700))
+            .map_err(describe_error)?;
         Some(folder)
     } else {
         None
@@ -79,7 +85,9 @@ pub(super) fn copy(
     rename(&temporary, target).map_err(describe_error)?;
     protected.0.clear();
     if let Some(folder) = read_only_root {
-        folder.set_permissions(Permissions::from_mode(stamps[0].mode & 0o777)).map_err(describe_error)?;
+        folder
+            .set_permissions(Permissions::from_mode(stamps[0].mode & 0o777))
+            .map_err(describe_error)?;
         folder.sync_all().map_err(describe_error)?;
     }
     sync_parent(target)?;
@@ -107,7 +115,13 @@ fn ensure_removable(tree: &Tree, source: &Path) -> Result<(), String> {
                 Access::WRITE_OK | Access::EXEC_OK,
                 AtFlags::EACCESS,
             )
-            .map_err(|error| format!("Sem acesso para esvaziar {}: {error}", path.display()))?;
+            .map_err(|error| {
+                crate::localized!(
+                    "Sem acesso para esvaziar {}: {error}",
+                    "Cannot empty {}: {error}",
+                    path.display()
+                )
+            })?;
         }
     }
     Ok(())
@@ -124,7 +138,11 @@ fn read_file(path: &Path) -> Result<File, String> {
             .map_err(describe_error)?,
     );
     if !file.metadata().map_err(describe_error)?.is_file() {
-        return Err(format!("Arquivo inválido: {}", path.display()));
+        return Err(crate::localized!(
+            "Arquivo inválido: {}",
+            "Invalid file: {}",
+            path.display()
+        ));
     }
     Ok(file)
 }
@@ -233,7 +251,11 @@ fn verify_tree(
             }
             Kind::Link(expected) => {
                 if fs::read_link(&copy).map_err(describe_error)? != *expected {
-                    return Err(format!("Link divergente: {}", original.display()));
+                    return Err(crate::localized!(
+                        "Link divergente: {}",
+                        "Link mismatch: {}",
+                        original.display()
+                    ));
                 }
             }
             Kind::File => {
@@ -241,7 +263,11 @@ fn verify_tree(
                 let mut right = read_file(&copy)?;
                 let before = Stamp::read(&copy)?;
                 if before.size != item.stamp.size {
-                    return Err(format!("Tamanho divergente: {}", original.display()));
+                    return Err(crate::localized!(
+                        "Tamanho divergente: {}",
+                        "Size mismatch: {}",
+                        original.display()
+                    ));
                 }
                 let mut remaining = item.stamp.size;
                 while remaining > 0 {
@@ -252,7 +278,11 @@ fn verify_tree(
                         .read_exact(&mut copied_bytes[..length])
                         .map_err(describe_error)?;
                     if original_bytes[..length] != copied_bytes[..length] {
-                        return Err(format!("Conteúdo divergente: {}", original.display()));
+                        return Err(crate::localized!(
+                            "Conteúdo divergente: {}",
+                            "Content mismatch: {}",
+                            original.display()
+                        ));
                     }
                     remaining -= length as u64;
                     if length == BLOCK_SIZE {
@@ -289,7 +319,7 @@ fn remove_source(
     mut progress: Progress,
     callback: &mut Callback<'_>,
 ) -> Result<(), String> {
-    let parent = source.parent().ok_or("Origem inválida.")?;
+    let parent = source.parent().ok_or(tr("Origem inválida."))?;
     let mut guard = Staging::new(parent)?;
     guard.protect_original();
     progress.stage = Stage::RemovingSource(guard.path().to_owned());
@@ -303,12 +333,16 @@ fn remove_source(
         .and_then(|()| remove_verified(tree, stamps, &original, target));
     if let Err(error) = removal {
         if rename(&original, source).is_err() {
-            return Err(format!(
+            return Err(crate::localized!(
                 "{error} Origem protegida em {}",
+                "{error} Original protected at {}",
                 guard.path().join("item").display()
             ));
         }
-        return Err(format!("{error} Confira a origem e a cópia já publicada."));
+        return Err(crate::localized!(
+            "{error} Confira a origem e a cópia já publicada.",
+            "{error} Check the original and the published copy."
+        ));
     }
     drop(guard);
     sync_parent(source)
@@ -337,7 +371,7 @@ fn remove_verified(
             // A remoção de filhos altera as datas da pasta. Conferir sua
             // identidade e usar rmdir: uma entrada inesperada impede a remoção.
             if Stamp::read(&path)?.id != item.stamp.id {
-                return Err("A pasta de origem mudou.".into());
+                return Err(tr("A pasta de origem mudou.").into());
             }
             fs::remove_dir(path).map_err(describe_error)?;
         } else {
@@ -351,7 +385,12 @@ fn remove_verified(
 
 fn lock_file(path: &Path) -> Result<File, String> {
     let file = read_file(path)?;
-    file.try_lock()
-        .map_err(|error| format!("Não foi possível bloquear {}: {error}", path.display()))?;
+    file.try_lock().map_err(|error| {
+        crate::localized!(
+            "Não foi possível bloquear {}: {error}",
+            "Could not lock {}: {error}",
+            path.display()
+        )
+    })?;
     Ok(file)
 }
