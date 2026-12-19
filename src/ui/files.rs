@@ -51,7 +51,8 @@ impl Explorer {
     fn tile(&mut self, pane: usize, index: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let entry = self.pages[pane].tab.listing.entries[self.rows_for(pane)[index]].clone();
         let content = self.thumbnail(&entry, cx).unwrap_or_else(|| {
-            item_icon(&entry.path, entry.is_dir, self.layout.tile_height - 60.).into_any_element()
+            self.item_icon(&entry.path, entry.is_dir, self.layout.tile_height - 60.)
+                .into_any_element()
         });
         let selected = self.pages[pane].selection.contains(&entry.path);
         let c = self.style;
@@ -141,6 +142,19 @@ impl Explorer {
             .when(!selected, |el| el.hover(move |el| el.bg(rgb(c.hover))))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |app, event: &MouseDownEvent, _, cx| {
+                    if app.active != pane {
+                        app.dispatch(Action::Switch(pane), cx);
+                    }
+                    cx.stop_propagation();
+                    if !selected {
+                        app.select(index, false, false);
+                    }
+                    app.show_radial(event.position, cx);
+                }),
+            )
+            .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &MouseDownEvent, _, cx| {
                     if app.active != pane {
@@ -165,7 +179,7 @@ impl Explorer {
                 }
                 cx.notify();
             }));
-        self.draggable(control, pane, index, cx)
+        self.draggable(self.animate_item(control, pane, index), pane, index, cx)
     }
     fn row(&self, pane: usize, row: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let page = &self.pages[pane];
@@ -198,7 +212,7 @@ impl Explorer {
             .px(px(2.))
             .h(px(ROW_HEIGHTS[self.prefs.density]))
             .rounded_sm()
-            .child(item_icon(
+            .child(self.item_icon(
                 &path,
                 item.is_dir,
                 if self.prefs.density == 1 { 17. } else { 20. },

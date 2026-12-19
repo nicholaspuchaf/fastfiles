@@ -16,6 +16,9 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
     let mut settings = false;
     let mut details = false;
     let mut menu = false;
+    let mut radial = false;
+    let mut compress = false;
+    let mut quality = ui::design::Quality::Balanced;
     let mut selection = Vec::new();
     let mut grid = false;
     let mut preview = false;
@@ -38,6 +41,10 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
             "--settings" => settings = true,
             "--details" => details = true,
             "--menu" => menu = true,
+            "--radial" => radial = true,
+            "--compress" => compress = true,
+            "--glass" => quality = ui::design::Quality::High,
+            "--performance" => quality = ui::design::Quality::Fast,
             "--grid" => grid = true,
             "--preview" => preview = true,
             "--opaque" => opaque = true,
@@ -84,9 +91,13 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
                 details,
                 grid,
                 opaque,
+                quality,
                 reduce_motion: true,
                 ..Default::default()
             };
+            if quality == ui::design::Quality::High {
+                view.effects.glass = Some(ui::optics::glass().ok_or("Shader indisponível")?);
+            }
             view.pages[view.active].grid = grid;
             for name in selection {
                 let page = &mut view.pages[view.active];
@@ -142,8 +153,14 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
                 ui::design::Layout::new(width as f32, &view.prefs, details && width >= 1000);
             view.scroll_to_selection();
             view.preload_media();
-            if menu {
+            if radial {
+                view.show_radial(point(px(width as f32 * 0.52), px(240.)), cx);
+            }
+            if menu || compress {
                 view.show_menu(point(px(width as f32 * 0.42), px(190.)), cx);
+                if compress {
+                    view.submenu(ui::panels::Submenu::Compress, cx);
+                }
             }
             cx.notify();
             Ok(())

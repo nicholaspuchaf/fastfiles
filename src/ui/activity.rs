@@ -16,7 +16,7 @@ impl Explorer {
             .overflow_y_scroll()
             .occlude()
             .rounded_xl()
-            .bg(if self.prefs.opaque {
+            .bg(if self.prefs.flat() {
                 rgb(c.surface).into()
             } else {
                 linear_gradient(

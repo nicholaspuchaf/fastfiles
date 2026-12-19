@@ -9,15 +9,22 @@ use std::sync::{
 
 #[derive(Clone, Copy)]
 pub enum Command {
-    Zip(bool),
+    Create(archives::Format, bool),
     Extract,
+    ExtractHere,
     Verify,
     Confirm,
     Cancel,
 }
 
+enum Outcome {
+    Saved(PathBuf),
+    Verified,
+    Password(Job),
+}
+
 enum Job {
-    Zip(Vec<PathBuf>, PathBuf),
+    Create(archives::Format, Vec<PathBuf>, PathBuf),
     Extract {
         root: PathBuf,
         paths: Vec<PathBuf>,
@@ -59,9 +66,27 @@ impl Explorer {
                 self.archive_job.pending = None;
                 cx.notify()
             }
-            Zip(protected) => {
-                let job = Job::Zip(self.selected_paths(), page.tab.path.clone());
+            Create(format, protected) => {
+                let job = Job::Create(format, self.selected_paths(), page.tab.path.clone());
                 self.request_archive(job, protected, cx)
+            }
+            ExtractHere => {
+                let Some(root) = page.selected.clone() else {
+                    return;
+                };
+                let Some(dest) = root.parent().map(|p| p.to_owned()) else {
+                    return;
+                };
+                self.request_archive(
+                    Job::Extract {
+                        root,
+                        dest,
+                        paths: vec![],
+                        direct: false,
+                    },
+                    false,
+                    cx,
+                );
             }
             Extract | Verify => {
                 let Some((root, encrypted)) = page.tab.listing.archive.clone() else {
@@ -145,7 +170,7 @@ impl Explorer {
 
     fn start_archive(&mut self, job: Job, password: String, cx: &mut Context<Self>) {
         let label = match job {
-            Job::Zip(..) => "Compactando ZIP",
+            Job::Create(..) => "Compactando…",
             Job::Verify(_) => "Verificando…",
             Job::Extract { .. } => "Extraindo…",
         };
@@ -155,18 +180,36 @@ impl Explorer {
         let value = progress.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            // O índice é lido no trabalhador, inclusive ao extrair sem abrir o pacote.
+            if let Job::Extract { root, .. } = &job {
+                if password.is_empty() {
+                    match archives::encrypted(root) {
+                        Ok(false) => {}
+                        Ok(true) => {
+                            let _ = tx.send(Ok(Outcome::Password(job)));
+                            return;
+                        }
+                        Err(e) => {
+                            let _ = tx.send(Err(e.to_string()));
+                            return;
+                        }
+                    }
+                }
+            }
             let result = match job {
-                Job::Zip(paths, dest) => archives::compress(&paths, &dest, &password, |n| {
-                    value.store(n, Ordering::Relaxed)
-                })
-                .map(Some),
-                Job::Verify(root) => archives::verify(&root, &password).map(|_| None),
+                Job::Create(format, paths, dest) => {
+                    archives::compress_as(format, &paths, &dest, &password, |n| {
+                        value.store(n, Ordering::Relaxed)
+                    })
+                    .map(Outcome::Saved)
+                }
+                Job::Verify(root) => archives::verify(&root, &password).map(|_| Outcome::Verified),
                 Job::Extract {
                     root,
                     paths,
                     dest,
                     direct,
-                } => archives::extract(&root, &paths, &dest, direct, &password).map(Some),
+                } => archives::extract(&root, &paths, &dest, direct, &password).map(Outcome::Saved),
             };
             let _ = tx.send(result.map_err(|e| e.to_string()));
         });
@@ -187,8 +230,15 @@ impl Explorer {
                     }
                     Err(_) => app.message = tr("Leitura interrompida.").into(),
                     Ok(Err(error)) => app.message = error,
-                    Ok(Ok(None)) => app.message = tr("Verificação concluída sem erros.").into(),
-                    Ok(Ok(Some(path))) => {
+                    Ok(Ok(Outcome::Password(job))) => {
+                        app.archive_job.running = None;
+                        app.request_archive(job, true, cx);
+                        return false;
+                    }
+                    Ok(Ok(Outcome::Verified)) => {
+                        app.message = tr("Verificação concluída sem erros.").into()
+                    }
+                    Ok(Ok(Outcome::Saved(path))) => {
                         app.message =
                             rustfiles::localized!("Salvo em {}", "Saved to {}", path.display());
                         if let Some(dir) = path.parent() {
@@ -216,6 +266,37 @@ mod tests {
     use super::{archives, preferences, Action, Duration, Explorer, Page};
     use gpui::{point, px, size, Modifiers, MouseButton};
     use std::time::Instant;
+    #[gpui::test]
+    fn extract_here_prompts_for_password_before_writing(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        std::fs::write(&file, "notes").unwrap();
+        let archive = archives::compress(&[file], dir.path(), "secret", |_| {}).unwrap();
+        let output = dir.path().join("note.txt.extracted");
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(dir.path().into()));
+            app.pages[0].selected = Some(archive);
+            app.archive_command(super::Command::ExtractHere, cx);
+            app
+        });
+        for needs_password in [true, false] {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while view.read_with(cx, |app, _| app.archive_job.running.is_some()) {
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(5));
+                cx.executor().advance_clock(Duration::from_millis(60));
+                cx.run_until_parked();
+            }
+            if needs_password {
+                assert!(!output.exists());
+                view.update(cx, |app, cx| {
+                    app.archive_job.pending.as_mut().unwrap().password = "secret".into();
+                    app.archive_command(super::Command::Confirm, cx);
+                });
+            }
+        }
+        assert_eq!(std::fs::read(output.join("note.txt")).unwrap(), b"notes");
+    }
     #[gpui::test]
     fn drag_from_zip_to_other_pane(cx: &mut gpui::TestAppContext) {
         let dir = tempfile::tempdir().unwrap();

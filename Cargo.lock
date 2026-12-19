@@ -4576,6 +4576,7 @@ version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
+ "chacha20",
  "getrandom 0.4.4",
  "rand_core 0.10.1",
 ]
@@ -4650,6 +4651,23 @@ name = "rar-reader"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6c7fe14c4af845152fdef04b4b16be2745c7539d946972cd6c72f7fae58982f7"
+
+[[package]]
+name = "rar-rs"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3a46444c1a1be4315966cba0a5b98e88fdf9370989a3320753bd2148cc9a5249"
+dependencies = [
+ "aes",
+ "crc32fast",
+ "hmac",
+ "libc",
+ "rand 0.10.5",
+ "sha1",
+ "sha2",
+ "windows-sys 0.61.2",
+ "zeroize",
+]
 
 [[package]]
 name = "rav1e"
@@ -4926,8 +4944,10 @@ dependencies = [
  "kamadak-exif",
  "libarchive_oxide",
  "percent-encoding",
+ "pollster 0.4.0",
  "pulldown-cmark",
  "rar-reader",
+ "rar-rs",
  "resvg",
  "rustix",
  "serde",
@@ -4936,6 +4956,7 @@ dependencies = [
  "syntect",
  "tempfile",
  "url",
+ "wgpu",
  "windows-sys 0.61.2",
  "zip",
 ]

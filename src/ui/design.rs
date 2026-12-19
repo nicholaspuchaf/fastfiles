@@ -7,12 +7,51 @@ pub(crate) enum Theme {
     System,
     Dark,
     Light,
+    Ocean,
+    Forest,
+    Plum,
+    Custom,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+pub(crate) enum Quality {
+    Fast,
+    #[default]
+    Balanced,
+    High,
 }
 
 impl Theme {
     pub fn palette(self, appearance: WindowAppearance) -> Palette {
         match self {
-            Self::Dark => DARK,
+            Self::Ocean => Palette {
+                window: 0x0a1321,
+                surface: 0x101f34,
+                hover: 0x182c43,
+                selected: 0x223e59,
+                border: 0x324860,
+                accent: 0x76baff,
+                ..DARK
+            },
+            Self::Forest => Palette {
+                window: 0x0d1815,
+                surface: 0x14241e,
+                hover: 0x1f332c,
+                selected: 0x28483b,
+                border: 0x364f47,
+                accent: 0x63e5ad,
+                ..DARK
+            },
+            Self::Plum => Palette {
+                window: 0x19111e,
+                surface: 0x241929,
+                hover: 0x36253c,
+                selected: 0x482e51,
+                border: 0x52385b,
+                accent: 0xf1a8d9,
+                ..DARK
+            },
+            Self::Custom | Self::Dark => DARK,
             Self::Light => LIGHT,
             Self::System
                 if matches!(
@@ -27,8 +66,17 @@ impl Theme {
     }
 }
 
-#[derive(Clone, Copy)]
+impl Default for Palette {
+    fn default() -> Self {
+        DARK
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(default)]
 pub struct Palette {
+    #[serde(skip)]
+    pub active: bool,
     pub window: u32,
     pub surface: u32,
     pub hover: u32,
@@ -40,6 +88,7 @@ pub struct Palette {
     pub accent: u32,
 }
 pub const DARK: Palette = Palette {
+    active: true,
     window: 0x111214,
     surface: 0x191a1d,
     hover: 0x232529,
@@ -51,6 +100,7 @@ pub const DARK: Palette = Palette {
     accent: 0xc9abed,
 };
 const LIGHT: Palette = Palette {
+    active: true,
     window: 0xf5f6f8,
     surface: 0xffffff,
     hover: 0xedeff2,
@@ -122,7 +172,15 @@ pub fn glyph(data: &'static [u8], size: f32) -> Svg {
 
 impl Palette {
     pub fn backdrop(self, opaque: bool) -> Background {
-        let alpha = if opaque { 1. } else { 0.88 };
+        let alpha = if opaque {
+            1.
+        } else if !self.active {
+            0.97
+        } else if self.window == LIGHT.window {
+            0.92
+        } else {
+            0.84
+        };
         linear_gradient(
             135.,
             linear_color_stop(rgb(self.hover).alpha(alpha), 0.),
@@ -130,7 +188,13 @@ impl Palette {
         )
     }
     pub fn panel(self, opaque: bool) -> Background {
-        let alpha = if opaque { 1. } else { 0.73 };
+        let alpha = if opaque {
+            1.
+        } else if !self.active {
+            0.9
+        } else {
+            0.70
+        };
         linear_gradient(
             120.,
             linear_color_stop(rgb(self.surface).alpha(alpha), 0.12),
@@ -164,6 +228,20 @@ pub fn appear(element: Div, id: &'static str, ms: u64, reduced: bool) -> AnyElem
 #[cfg(test)]
 mod tests {
     use super::Layout;
+    #[test]
+    fn custom_theme_inherits_missing_colors_and_fast_mode_preserves_switches() {
+        let style: super::Palette = serde_json::from_str(r#"{"accent":123456}"#).unwrap();
+        assert_eq!(style.accent, 123456);
+        assert_eq!(style.text, super::DARK.text);
+        let mut prefs = crate::preferences::Preferences {
+            quality: super::Quality::Fast,
+            ..Default::default()
+        };
+        assert!(prefs.flat() && prefs.still());
+        prefs.quality = super::Quality::Balanced;
+        assert!(!prefs.flat() && !prefs.still());
+    }
+
     #[test]
     fn grid_reserves_space_for_sidebar_and_details() {
         let mut prefs = crate::preferences::Preferences::default();

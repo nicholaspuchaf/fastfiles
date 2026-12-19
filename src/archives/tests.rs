@@ -120,3 +120,45 @@ fn links_and_corrupted_payload_leave_no_output() {
     assert!(extract(&archive, &[], dir.path(), false, "").is_err());
     assert_eq!(dir.path().read_dir().unwrap().count(), 1);
 }
+
+#[test]
+fn create_verify_extract_all_formats() {
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("docs");
+    fs::create_dir_all(dir.join("empty")).unwrap();
+    let bytes = b"rustfiles".repeat(4096);
+    fs::write(dir.join("data.txt"), &bytes).unwrap();
+    let mut failures = vec![];
+    for format in Format::ALL {
+        let check = || -> Result<()> {
+            let archive = compress_as(format, std::slice::from_ref(&dir), work.path(), "", |_| {})?;
+            if !matches!(format, Format::Tar | Format::Iso)
+                && archive.metadata()?.len() >= bytes.len() as u64
+            {
+                return Err("data stored without compression".into());
+            }
+            let dest = tempfile::tempdir()?;
+            let out = extract(&archive, &[], dest.path(), false, "")?;
+            let (members, _) = list(&archive, &archive, true, true)?;
+            let file = members.iter().find(|e| !e.is_dir).ok_or("missing member")?;
+            let path = out.join(file.path.strip_prefix(&archive)?);
+            if fs::read(path)? != bytes {
+                return Err("different bytes".into());
+            }
+            if !members
+                .iter()
+                .any(|e| e.is_dir && e.name.eq_ignore_ascii_case("empty"))
+            {
+                return Err("missing empty directory".into());
+            }
+            assert!(
+                compress_as(format, std::slice::from_ref(&dir), work.path(), "", |_| {}).is_err()
+            );
+            Ok(())
+        };
+        if let Err(e) = check() {
+            failures.push(format!("{format:?}: {e}"))
+        }
+    }
+    assert!(failures.is_empty(), "{failures:?}");
+}

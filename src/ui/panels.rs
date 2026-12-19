@@ -1,7 +1,16 @@
 use super::*;
 use rustfiles::locale::tr;
 
+#[derive(Clone)]
+pub(crate) enum Submenu {
+    Back,
+    Compress,
+    Folder(PathBuf),
+}
+
 pub(crate) struct Menu {
+    parent: Option<Box<Menu>>,
+    radial: bool,
     pub position: Point<Pixels>,
     pub current: usize,
     quick: usize,
@@ -62,14 +71,21 @@ impl Explorer {
                     icon!("external-link"),
                     Action::Activate(path.clone()),
                 ));
-                #[cfg(target_os = "linux")]
-                if page
+                let is_file = page
                     .tab
                     .listing
                     .entries
                     .iter()
-                    .any(|e| !e.is_dir && e.path == *path)
-                {
+                    .any(|e| !e.is_dir && e.path == *path);
+                if is_file && rustfiles::archives::supported(path) && !self.busy {
+                    items.push((
+                        tr("Extrair aqui"),
+                        icon!("archive-restore"),
+                        Action::Archive(Archive::ExtractHere),
+                    ));
+                }
+                #[cfg(target_os = "linux")]
+                if is_file {
                     items.push((
                         tr("Abrir com…"),
                         icon!("external-link"),
@@ -81,14 +97,9 @@ impl Explorer {
             if !self.busy {
                 items.push((tr("Duplicar"), icon!("layers"), Action::Duplicate));
                 items.push((
-                    tr("Compactar em ZIP"),
+                    tr("Compactar em…"),
                     icon!("file-archive"),
-                    Action::Archive(Archive::Zip(false)),
-                ));
-                items.push((
-                    tr("Criar ZIP com senha"),
-                    icon!("file-archive"),
-                    Action::Archive(Archive::Zip(true)),
+                    Action::Submenu(Submenu::Compress),
                 ));
             }
         } else {
@@ -109,6 +120,13 @@ impl Explorer {
                     .map(|entry| &entry.path)
             });
             if let Some(folder) = folder {
+                if page.tab.listing.archive.is_none() && folder.to_str().is_some() {
+                    items.push((
+                        tr("Ícone da pasta"),
+                        icon!("folder-open"),
+                        Action::Submenu(Submenu::Folder(folder.clone())),
+                    ));
+                }
                 let label = if self.prefs.favorites.contains(folder) {
                     tr("Desafixar dos favoritos")
                 } else {
@@ -139,6 +157,8 @@ impl Explorer {
             Action::Product(crate::productivity::Command::Palette),
         ));
         self.menu = Some(Menu {
+            parent: None,
+            radial: false,
             quick,
             scroll: ScrollHandle::new(),
             position,
@@ -152,6 +172,13 @@ impl Explorer {
         let Some(menu) = &mut self.menu else { return };
         let length = menu.items.len();
         match key {
+            "left" | "escape" if menu.parent.is_some() => return self.submenu(Submenu::Back, cx),
+            "right" if !menu.radial && matches!(menu.items[menu.current].2, Action::Submenu(_)) => {
+                let action = menu.items[menu.current].2.clone();
+                return self.dispatch(action, cx);
+            }
+            "right" if menu.radial => menu.current = (menu.current + 1) % length,
+            "left" if menu.radial => menu.current = (menu.current + length - 1) % length,
             "right" if menu.current < menu.quick => menu.current = (menu.current + 1) % menu.quick,
             "left" if menu.current < menu.quick => {
                 menu.current = (menu.current + menu.quick - 1) % menu.quick
@@ -187,7 +214,10 @@ impl Explorer {
         menu: &Menu,
         height: Pixels,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
+        if menu.radial {
+            return self.radial_menu(menu, cx);
+        }
         let c = self.style;
         let mut panel = div()
             .id("context-menu")
@@ -196,7 +226,7 @@ impl Explorer {
             .track_scroll(&menu.scroll)
             .max_h(height - px(16.))
             .overflow_y_scroll()
-            .bg(if self.prefs.opaque {
+            .bg(if self.prefs.flat() {
                 rgb(c.surface).into()
             } else {
                 linear_gradient(
@@ -208,7 +238,7 @@ impl Explorer {
             .border_1()
             .border_color(rgb(c.border))
             .rounded_lg()
-            .shadow_lg()
+            .when(self.prefs.quality != Quality::Fast, |d| d.shadow_lg())
             .p_1()
             .on_mouse_down_out(cx.listener(|app, _, _, cx| {
                 app.menu = None;
@@ -275,10 +305,11 @@ impl Explorer {
                     div().child(panel),
                     "menu-open",
                     80,
-                    self.prefs.reduce_motion,
+                    self.prefs.still(),
                 )),
         )
         .with_priority(1)
+        .into_any_element()
     }
 
     pub(super) fn preview_overlay(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -318,7 +349,7 @@ impl Explorer {
             .justify_center()
             .bg(rgba(0x00000099))
             .child(panel);
-        appear(overlay, "preview-open", 200, self.prefs.reduce_motion)
+        appear(overlay, "preview-open", 200, self.prefs.still())
     }
 
     pub(super) fn details_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -349,7 +380,7 @@ impl Explorer {
                     .flex()
                     .justify_center()
                     .py_4()
-                    .child(item_icon(path, folder, 76.)),
+                    .child(self.item_icon(path, folder, 76.)),
             )
             .child(
                 div()
@@ -457,6 +488,8 @@ impl Explorer {
 
 fn shortcut(action: &Action) -> &'static str {
     match action {
+        Action::Submenu(Submenu::Back) => "Esc",
+        Action::Submenu(_) => "›",
         Action::Cut => "Ctrl+X",
         Action::Copy => "Ctrl+C",
         Action::Rename => "F2",
@@ -474,5 +507,209 @@ fn shortcut(action: &Action) -> &'static str {
         Action::Hidden => "Ctrl+H",
         Action::Product(_) => "Ctrl+Shift+P",
         _ => "",
+    }
+}
+
+impl Explorer {
+    pub(crate) fn submenu(&mut self, kind: Submenu, cx: &mut Context<Self>) {
+        use crate::archive_jobs::Command;
+        use rustfiles::archives::Format;
+        let Some(parent) = self.menu.take() else {
+            return;
+        };
+        let mut items = vec![(
+            tr("Voltar"),
+            icon!("arrow-left"),
+            Action::Submenu(Submenu::Back),
+        )];
+        match kind {
+            Submenu::Back => {
+                self.menu = parent.parent.map(|p| *p);
+                cx.notify();
+                return;
+            }
+            Submenu::Compress => {
+                for format in Format::ALL {
+                    items.push((
+                        format.extension(),
+                        icon!("file-archive"),
+                        Action::Archive(Command::Create(format, false)),
+                    ));
+                }
+                items.push((
+                    tr("Criar ZIP com senha"),
+                    icon!("file-archive"),
+                    Action::Archive(Command::Create(Format::Zip, true)),
+                ));
+            }
+            Submenu::Folder(path) => {
+                for (i, &(name, mark, _)) in icons::FOLDERS.iter().enumerate() {
+                    items.push((tr(name), mark, Action::FolderIcon(path.clone(), i)));
+                }
+            }
+        }
+        self.menu = Some(Menu {
+            position: parent.position,
+            parent: Some(Box::new(parent)),
+            radial: false,
+            quick: 0,
+            current: 1,
+            scroll: ScrollHandle::new(),
+            items,
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn show_radial(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        self.show_menu(position, cx);
+        if let Some(menu) = &mut self.menu {
+            menu.items.retain(|(_, _, action)| {
+                !matches!(
+                    action,
+                    Action::Trash | Action::Favorite(_) | Action::Duplicate | Action::Product(_)
+                )
+            });
+            menu.items.truncate(8);
+            menu.current = 0;
+            menu.quick = 0;
+            menu.radial = true;
+        }
+    }
+
+    fn radial_menu(&self, menu: &Menu, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.style;
+        let mut ring = div()
+            .occlude()
+            .relative()
+            .size(px(236.))
+            .rounded_full()
+            .bg(rgb(c.surface).alpha(if self.prefs.flat() { 1. } else { 0.98 }))
+            .border_1()
+            .border_color(rgb(c.border))
+            .flex()
+            .justify_center()
+            .items_center()
+            .child(
+                div()
+                    .w(px(110.))
+                    .text_center()
+                    .text_size(px(12.))
+                    .child(menu.items[menu.current].0),
+            )
+            .on_mouse_down_out(cx.listener(|app, _, _, cx| {
+                app.menu = None;
+                cx.notify();
+            }));
+        for (i, (_, icon, action)) in menu.items.iter().enumerate() {
+            let angle = i as f32 * std::f32::consts::TAU / menu.items.len() as f32;
+            ring = ring.child(
+                self.control(("radial", i), action.clone(), true, cx)
+                    .absolute()
+                    .size(px(42.))
+                    .rounded_full()
+                    .left(px(96. + 86. * angle.sin()))
+                    .top(px(96. - 86. * angle.cos()))
+                    .when(i == menu.current, |b| {
+                        b.bg(rgb(c.selected)).text_color(rgb(c.accent))
+                    })
+                    .on_hover(cx.listener(move |app, inside: &bool, _, cx| {
+                        if *inside {
+                            if let Some(menu) =
+                                app.menu.as_mut().filter(|m| m.radial && i < m.items.len())
+                            {
+                                menu.current = i;
+                                cx.notify();
+                            }
+                        }
+                    }))
+                    .child(glyph(icon, 21.).text_color(rgb(if i == menu.current {
+                        c.accent
+                    } else {
+                        c.text
+                    }))),
+            );
+        }
+        deferred(
+            anchored()
+                .position(menu.position - point(px(118.), px(118.)))
+                .snap_to_window_with_margin(px(6.))
+                .child(appear(
+                    div().child(ring),
+                    "radial-open",
+                    100,
+                    self.prefs.still(),
+                )),
+        )
+        .with_priority(1)
+        .into_any_element()
+    }
+}
+
+#[cfg(all(test, feature = "screenshot"))]
+mod tests {
+    use super::{Action, Explorer, Submenu};
+    use gpui::{point, px, size, Modifiers, MouseButton};
+
+    #[gpui::test]
+    fn radial_folder_icon_and_compression_submenus(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("docs");
+        std::fs::create_dir(&folder).unwrap();
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(root.path().to_owned()));
+            app.prefs = crate::preferences::Preferences {
+                reduce_motion: true,
+                ..Default::default()
+            };
+            app.save = std::sync::mpsc::channel().0;
+            app.pages[0].grid = true;
+            let listing = &mut app.pages[0].tab.listing;
+            let start = std::time::Instant::now();
+            while listing.loading {
+                assert!(start.elapsed().as_secs() < 5);
+                listing.poll();
+                std::thread::yield_now();
+            }
+            app.filter_rows();
+            app
+        });
+        cx.simulate_resize(size(px(1060.), px(680.)));
+        cx.run_until_parked();
+        let pos = point(px(310.), px(188.));
+        cx.simulate_mouse_down(pos, MouseButton::Middle, Modifiers::default());
+        cx.simulate_mouse_up(pos, MouseButton::Middle, Modifiers::default());
+        assert!(view.read_with(cx, |app, _| app.menu.as_ref().is_some_and(|m| m.radial)));
+        cx.simulate_keystrokes("escape shift-f10");
+        for kind in [Submenu::Compress, Submenu::Folder(folder.clone())] {
+            view.update(cx, |app, _| {
+                let menu = app.menu.as_mut().unwrap();
+                menu.current = menu
+                    .items
+                    .iter()
+                    .position(|(_, _, a)| {
+                        matches!(
+                            (&kind, a),
+                            (Submenu::Compress, Action::Submenu(Submenu::Compress))
+                                | (Submenu::Folder(_), Action::Submenu(Submenu::Folder(_)))
+                        )
+                    })
+                    .unwrap();
+            });
+            cx.simulate_keystrokes("right");
+            assert!(view.read_with(cx, |app, _| app.menu.as_ref().unwrap().parent.is_some()));
+            if matches!(kind, Submenu::Compress) {
+                assert_eq!(
+                    view.read_with(cx, |app, _| app.menu.as_ref().unwrap().items.len()),
+                    rustfiles::archives::Format::ALL.len() + 2
+                );
+                cx.simulate_keystrokes("left");
+            } else {
+                cx.simulate_keystrokes("down enter");
+            }
+        }
+        assert_eq!(
+            view.read_with(cx, |app, _| app.prefs.folder_icons[&folder]),
+            1
+        );
     }
 }

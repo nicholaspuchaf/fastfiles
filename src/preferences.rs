@@ -8,6 +8,9 @@ use std::{
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub quality: crate::ui::design::Quality,
+    pub accent: Option<u32>,
+    pub folder_icons: std::collections::HashMap<PathBuf, usize>,
     pub silent: bool,
     pub language: rustfiles::locale::Language,
     pub tags: std::collections::HashMap<PathBuf, u32>,
@@ -57,6 +60,18 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Preferences {
+    pub fn flat(&self) -> bool {
+        self.opaque || self.quality == crate::ui::design::Quality::Fast
+    }
+    pub fn still(&self) -> bool {
+        self.reduce_motion || self.quality == crate::ui::design::Quality::Fast
+    }
+
+    pub fn custom_theme() -> Option<crate::ui::design::Palette> {
+        let bytes = fs::read(path()?.with_file_name("theme.json")).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
     pub fn load() -> Self {
         path().as_deref().map(Self::read).unwrap_or_default()
     }
@@ -108,6 +123,9 @@ mod tests {
         let file = root.path().join("config/preferences.json");
         Preferences::default().save(&file).unwrap();
         Preferences {
+            quality: crate::ui::design::Quality::Fast,
+            accent: Some(0x34d399),
+            folder_icons: [(PathBuf::from("/tmp"), 2)].into(),
             silent: false,
             theme: Theme::Dark,
             language: rustfiles::locale::Language::English,
@@ -129,6 +147,9 @@ mod tests {
         .save(&file)
         .unwrap();
         let read = Preferences::read(&file);
+        assert!(read.quality == crate::ui::design::Quality::Fast);
+        assert_eq!(read.accent, Some(0x34d399));
+        assert_eq!(read.folder_icons[Path::new("/tmp")], 2);
         assert_eq!(read.language, rustfiles::locale::Language::English);
         assert!(read.theme == Theme::Dark && read.collapsed && read.details);
         assert_eq!(read.density, 2);
@@ -153,6 +174,9 @@ mod tests {
         fs::write(&file, r#"{"density":99,"details":true}"#).unwrap();
         let read = Preferences::read(&file);
         assert!(read.details);
+        assert!(read.quality == crate::ui::design::Quality::Balanced);
+        assert_eq!(read.accent, None);
+        assert!(read.folder_icons.is_empty());
         assert_eq!(read.language, rustfiles::locale::Language::System);
         assert_eq!(read.density, 0);
         assert_eq!(read.widths, ColumnWidths::default());

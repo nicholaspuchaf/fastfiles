@@ -11,6 +11,17 @@ Este checklist complementa a [especificação visual e funcional](ESPECIFICACAO.
 | P2 | Produtividade | Trabalhar com painéis, prévias, arquivos compactados e comandos avançados |
 | P3 | Integrações e experimentos | Validar cada plataforma e manter experimentos opcionais |
 
+## Etapa 7 — Evolução visual e Liquid Glass
+
+- [x] **Vidro adaptativo** com reflexo ligado ao cursor em Alto, transparência por foco e refração da camada interna com WGSL. Capturas GPUI de 1000 × 640 e 690 × 450 em Linux com `--glass --radial`.
+- [x] **Transições** ao entrar e sair de pastas, trocar lista e grade e ordenar itens. O modo Desempenho desliga vidro e movimento sem apagar as preferências.
+- [x] **Temas e ícones** com três paletas adicionais, arquivo `theme.json`, seis cores de destaque, biblioteca SVG própria e símbolos por pasta. Testes de leitura parcial, modo Desempenho e persistência.
+- [x] **Submenus e menu radial** com ações compartilhadas, teclado e botão do meio. O teste GPUI `radial_folder_icon_and_compression_submenus` confere a troca de ícone e o retorno à lista de ações.
+- [x] **Criar e extrair** ZIP, 7Z, RAR, TAR, TAR.GZ, TAR.ZST e ISO. O teste `create_verify_extract_all_formats` verifica bytes, pastas vazias, redução de dados repetitivos nos formatos com compressão e colisões. O menu do pacote oferece **Extrair aqui**.
+- [ ] Medir tempos de quadro dos três níveis durante movimentação contínua do cursor e reordenação, em diferentes escalas e GPUs. Conferir o desfoque em compositores reais e validar os efeitos em Windows e macOS nativos.
+- [x] Extrair os sete formatos no Linux com `bsdtar` e o RAR também com `unrar`. Comparar uma pasta vazia e `música.txt` com os originais.
+- [ ] Repetir a validação com arquivos grandes e nomes Unicode em outras plataformas.
+
 ## Menu rápido e idiomas
 
 - [x] **Menu de contexto** com faixa de ações para a seleção, grupos, dicas de atalho, menu de área vazia e acesso à paleta. O teste GPUI `quick_menu_keyboard_and_language_setting` abre com Shift+F10 e verifica Renomear e a confirmação cancelável de Excluir.

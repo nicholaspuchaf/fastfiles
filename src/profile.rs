@@ -107,6 +107,8 @@ impl Profile {
     fn idle(self, app: &Explorer, window: &Window, cx: &mut Context<Explorer>) {
         let bounds = window.viewport_size();
         let items = app.visible.len();
+        let quality = app.prefs.quality;
+        let shader_ready = app.effects.glass.is_some();
         cx.spawn(async move |_, cx| {
             // Aguardar o último quadro antes de medir a janela parada.
             cx.background_executor()
@@ -117,6 +119,7 @@ impl Profile {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             let cpu_pct = 100. * (cpu_seconds() - cpu) / start.elapsed().as_secs_f64();
             let result = serde_json::json!({
+                "quality":quality,"shader_ready":shader_ready,
                 "items":items,"width":f32::from(bounds.width),"height":f32::from(bounds.height),
                 "window_ms":self.window_ms,"first_items_ms":self.first_items_ms,
                 "scroll_ms":self.frames,"filter_ms":self.input,"handler_ms":self.processing,

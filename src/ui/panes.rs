@@ -134,6 +134,16 @@ impl Explorer {
                 }),
             )
             .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |app, event: &MouseDownEvent, _, cx| {
+                    if app.active != pane {
+                        app.dispatch(Action::Switch(pane), cx);
+                    }
+                    app.pages[pane].clear_selection();
+                    app.show_radial(event.position, cx);
+                }),
+            )
+            .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &MouseDownEvent, _, cx| {
                     if app.active != pane {
@@ -180,7 +190,7 @@ impl Explorer {
             .rounded_lg()
             .border_1()
             .border_color(rgb(c.border))
-            .bg(c.panel(self.prefs.opaque))
+            .bg(c.panel(self.prefs.flat()))
             .child(self.pane_title(pane, cx))
             .when(!page.grid, |panel| {
                 panel.child(

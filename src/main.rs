@@ -110,6 +110,10 @@ enum Action {
     Theme(ui::design::Theme),
     Density,
     Grid(bool),
+    Submenu(ui::panels::Submenu),
+    FolderIcon(PathBuf, usize),
+    Accent(Option<u32>),
+    Quality(ui::design::Quality),
     Glass,
     Motion,
     Preview,
@@ -155,7 +159,9 @@ struct Explorer {
     folder_size: Option<folder_size::FolderSize>,
     media: ui::media::Media,
     preview: bool,
+    effects: ui::effects::Effects,
     applied_opaque: bool,
+    custom_theme: Option<ui::design::Palette>,
     style: ui::design::Palette,
     layout: ui::design::Layout,
     prefs: preferences::Preferences,
@@ -204,6 +210,8 @@ impl Explorer {
         places.push(("Sistema".into(), "/".into()));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        cx.observe_window_activation(window, |_, _, cx| cx.notify())
+            .detach();
         let mut prefs = preferences::Preferences::load();
         if let Some(current) = cx.try_global::<InterfaceLanguage>() {
             prefs.language = current.0;
@@ -234,7 +242,9 @@ impl Explorer {
             folder_size: None,
             media: Default::default(),
             preview: false,
+            effects: Default::default(),
             applied_opaque: false,
+            custom_theme: preferences::Preferences::custom_theme(),
             style: ui::design::DARK,
             layout: Default::default(),
             prefs: prefs.clone(),
@@ -359,6 +369,9 @@ impl Explorer {
     }
 
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
+        if let Action::Submenu(submenu) = action {
+            return self.submenu(submenu, cx);
+        }
         self.menu = None;
         #[cfg(target_os = "linux")]
         {
@@ -430,9 +443,13 @@ impl Explorer {
             cx.notify();
             return;
         }
+        self.start_motion(&action);
         if matches!(
             action,
-            Action::Details
+            Action::Quality(_)
+                | Action::Accent(_)
+                | Action::FolderIcon(..)
+                | Action::Details
                 | Action::Properties
                 | Action::ToggleSidebar
                 | Action::Language(_)
@@ -462,6 +479,15 @@ impl Explorer {
                     self.prefs.grid = grid;
                     page.scroll = UniformListScrollHandle::new();
                     self.scroll_to_selection();
+                }
+                Action::Quality(q) => self.prefs.quality = q,
+                Action::Accent(color) => self.prefs.accent = color,
+                Action::FolderIcon(ref path, index) => {
+                    if index == 0 {
+                        self.prefs.folder_icons.remove(path);
+                    } else if path.to_str().is_some() {
+                        self.prefs.folder_icons.insert(path.clone(), index);
+                    }
                 }
                 Action::Glass => self.prefs.opaque = !self.prefs.opaque,
                 Action::Motion => self.prefs.reduce_motion = !self.prefs.reduce_motion,
@@ -914,6 +940,12 @@ fn main() {
                         }
                         if profiling {
                             app.prefs = preferences::Preferences::default();
+                            app.prefs.quality =
+                                match std::env::var("RUSTFILES_BENCH_QUALITY").as_deref() {
+                                    Ok("fast") => ui::design::Quality::Fast,
+                                    Ok("high") => ui::design::Quality::High,
+                                    _ => ui::design::Quality::Balanced,
+                                };
                             app.pages[0].grid = false;
                             app.save = std::sync::mpsc::channel().0;
                             profile::Profile::start(started, window, cx);

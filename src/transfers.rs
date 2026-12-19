@@ -2,7 +2,35 @@ use super::Explorer;
 use gpui::Context;
 use rustfiles::locale::tr;
 use rustfiles::transfer::{Choice, Control, History, Recovery, Request, Store, TrashEntry};
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+fn relocate<T>(values: &mut HashMap<PathBuf, T>, from: &Path, to: &Path) {
+    if to.to_str().is_none() {
+        return;
+    }
+    let changes: Vec<_> = values
+        .keys()
+        .filter_map(|path| {
+            let suffix = path.strip_prefix(from).ok()?;
+            let dest = if suffix.as_os_str().is_empty() {
+                to.to_owned()
+            } else {
+                to.join(suffix)
+            };
+            Some((path.clone(), dest))
+        })
+        .collect();
+    for (source, dest) in changes {
+        if let Some(value) = values.remove(&source) {
+            values.insert(dest, value);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum Command {
     History,
@@ -242,26 +270,12 @@ impl Explorer {
                 })
                 .detach();
                 app.changed_folders.extend(result.changed_folders);
-                if !result.relocations.is_empty() && !app.prefs.tags.is_empty() {
+                if !result.relocations.is_empty()
+                    && (!app.prefs.tags.is_empty() || !app.prefs.folder_icons.is_empty())
+                {
                     for (from, to) in result.relocations {
-                        let paths: Vec<_> = app
-                            .prefs
-                            .tags
-                            .keys()
-                            .filter(|p| p.starts_with(&from))
-                            .cloned()
-                            .collect();
-                        for path in paths {
-                            let dest = if path == from {
-                                to.clone()
-                            } else {
-                                to.join(path.strip_prefix(&from).unwrap())
-                            };
-                            if dest.to_str().is_some() {
-                                let color = app.prefs.tags.remove(&path).unwrap();
-                                app.prefs.tags.insert(dest, color);
-                            }
-                        }
+                        relocate(&mut app.prefs.tags, &from, &to);
+                        relocate(&mut app.prefs.folder_icons, &from, &to);
                     }
                     let _ = app.save.send(app.prefs.clone());
                 }

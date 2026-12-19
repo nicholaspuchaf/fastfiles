@@ -9,14 +9,15 @@ use rustfiles::locale::tr;
 
 pub(crate) mod design;
 use design::*;
+pub(crate) mod effects;
 mod files;
 pub(crate) mod gestures;
 mod icons;
 pub(crate) mod media;
+pub(crate) mod optics;
+pub(crate) mod panels;
 mod panes;
 mod shortcuts;
-use icons::item_icon;
-pub(crate) mod panels;
 
 fn file_size(bytes: u64) -> String {
     if bytes < 1024 {
@@ -257,7 +258,7 @@ impl Explorer {
                     .min_w_0()
                     .justify_start()
                     .px_2()
-                    .bg(c.glass(self.prefs.opaque))
+                    .bg(c.glass(self.prefs.flat()))
                     .text_color(rgb(c.secondary))
                     .border_1()
                     .border_color(rgb(if searching { c.accent } else { c.border }))
@@ -292,7 +293,7 @@ impl Explorer {
             .min_w_0()
             .overflow_hidden()
             .rounded_lg()
-            .bg(c.glass(self.prefs.opaque))
+            .bg(c.glass(self.prefs.flat()))
             .border_1()
             .border_color(rgb(c.border));
         if self.editing == Some(Field::Address) {
@@ -387,7 +388,7 @@ impl Explorer {
         if let Some((label, n)) = self.archive_job.running {
             return actions
                 .child(tr(label))
-                .when(label == "Compactando ZIP", |row| {
+                .when(label == "Compactando…", |row| {
                     row.child(
                         div()
                             .flex_1()
@@ -709,7 +710,7 @@ impl Explorer {
             )
     }
 
-    fn preferences(&self, cx: &mut Context<Self>) -> Div {
+    fn preferences(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         use rustfiles::locale::Language;
         let mut row = bar(40.).when(!self.layout.narrow, |r| r.child(tr("Idioma")));
         for (i, (value, label)) in [
@@ -738,7 +739,12 @@ impl Explorer {
             .flex_col()
             .flex_shrink_0()
             .bg(rgb(self.style.window))
+            .id("preferences")
+            .max_h(px(242.))
+            .overflow_x_scroll()
+            .overflow_y_scroll()
             .child(self.appearance_settings(cx))
+            .child(self.material_settings(cx))
             .child(row)
             .map(|view| {
                 #[cfg(target_os = "linux")]
@@ -773,14 +779,24 @@ impl Explorer {
             ))
             .child(div().flex_1())
             .child(
-                self.tool("Liquid Glass", icon!("layers"), Action::Glass, true, cx)
-                    .when(!self.prefs.opaque, |b| b.bg(rgb(self.style.selected))),
+                self.tool(
+                    "Liquid Glass",
+                    icon!("layers"),
+                    Action::Glass,
+                    self.prefs.quality != Quality::Fast,
+                    cx,
+                )
+                .when(!self.prefs.flat(), |b| b.bg(rgb(self.style.selected))),
             )
             .child(
-                self.tool(tr("Animações"), icon!("sparkles"), Action::Motion, true, cx)
-                    .when(!self.prefs.reduce_motion, |b| {
-                        b.bg(rgb(self.style.selected))
-                    }),
+                self.tool(
+                    tr("Animações"),
+                    icon!("sparkles"),
+                    Action::Motion,
+                    self.prefs.quality != Quality::Fast,
+                    cx,
+                )
+                .when(!self.prefs.still(), |b| b.bg(rgb(self.style.selected))),
             )
             .child(self.button(
                 "density",
@@ -815,12 +831,18 @@ impl Explorer {
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.style = self
-            .theme_override
-            .unwrap_or(self.prefs.theme)
-            .palette(window.appearance());
-        if self.applied_opaque != self.prefs.opaque {
-            self.applied_opaque = self.prefs.opaque;
+        let theme = self.theme_override.unwrap_or(self.prefs.theme);
+        self.style = match theme {
+            Theme::Custom => self.custom_theme.unwrap_or_default(),
+            _ => theme.palette(window.appearance()),
+        };
+        self.style.active = window.is_window_active();
+        if let Some(accent) = self.prefs.accent.filter(|&v| v <= 0xffffff) {
+            self.style.accent = accent;
+        }
+        self.update_effects(window, cx);
+        if self.applied_opaque != self.prefs.flat() {
+            self.applied_opaque = self.prefs.flat();
             window.set_background_appearance(if self.applied_opaque {
                 WindowBackgroundAppearance::Opaque
             } else {
@@ -905,18 +927,22 @@ impl Render for Explorer {
             .size_full()
             .flex()
             .flex_col()
-            .bg(c.backdrop(self.prefs.opaque))
+            .bg(c.backdrop(self.prefs.flat()))
             .overflow_hidden()
-            .when(!self.prefs.opaque, |root| {
+            .when(!self.prefs.flat(), |root| {
                 root.child(
                     svg()
                         .data(include_bytes!("../assets/reflection.svg"))
                         .absolute()
-                        .top_0()
-                        .left_0()
+                        .top(self.effects.glint.y)
+                        .left(self.effects.glint.x)
                         .w(px(540.))
                         .h(px(340.))
-                        .text_color(rgb(c.accent).alpha(0.14)),
+                        .text_color(rgb(c.accent).alpha(if self.high_glass() {
+                            0.30
+                        } else {
+                            0.14
+                        })),
                 )
             })
             .text_color(rgb(c.text))
@@ -957,7 +983,19 @@ impl Render for Explorer {
                             .rounded_lg()
                             .border_1()
                             .border_color(rgb(c.border))
-                            .bg(c.panel(self.prefs.opaque))
+                            .bg(c.panel(self.prefs.flat()))
+                            .when(self.high_glass(), |panel| {
+                                panel.when_some(self.effects.glass.clone(), |panel, glass| {
+                                    panel.child(
+                                        img(glass)
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size_full()
+                                            .object_fit(ObjectFit::Fill),
+                                    )
+                                })
+                            })
                             .when(self.settings, |panel| panel.child(self.preferences(cx)))
                             .when(!split, |panel| panel.child(self.actions(cx)))
                             .when(split, |panel| {
@@ -966,12 +1004,7 @@ impl Render for Explorer {
                                     .child(self.pane_title(self.active, cx))
                             })
                             .when(!page.grid, |p| p.child(header))
-                            .child(appear(
-                                div().flex().flex_col().flex_1().min_h_0().child(list),
-                                if page.grid { "grid-open" } else { "list-open" },
-                                140,
-                                self.prefs.reduce_motion,
-                            ))
+                            .child(div().flex().flex_col().flex_1().min_h_0().child(list))
                             .child(
                                 bar(28.)
                                     .border_t_1()
@@ -999,7 +1032,7 @@ impl Render for Explorer {
                             self.details_panel(cx).mb_2().mr_2().rounded_lg(),
                             "details-open",
                             180,
-                            self.prefs.reduce_motion,
+                            self.prefs.still(),
                         ))
                     }),
             )
@@ -1015,7 +1048,7 @@ impl Render for Explorer {
                         .shadow_lg(),
                     "overlay-details",
                     180,
-                    self.prefs.reduce_motion,
+                    self.prefs.still(),
                 ))
             })
             .children(self.activity(cx))

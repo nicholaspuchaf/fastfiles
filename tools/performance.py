@@ -76,11 +76,14 @@ def regressions(metrics, baseline, tolerance):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ui", action="store_true", help="Abre uma janela real por alguns segundos")
+    parser.add_argument("--quality", choices=("balanced", "fast", "high"), default="balanced")
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--tolerance", type=float, default=.25)
     parser.add_argument("--strict", action="store_true", help="Falha também quando uma meta proposta não é atingida")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if not args.ui and args.quality != "balanced":
+        parser.error("--quality requer --ui")
     if not math.isfinite(args.tolerance) or args.tolerance < 0:
         parser.error("Informe uma tolerância não negativa")
     now = datetime.now(timezone.utc)
@@ -108,7 +111,14 @@ def main():
             report["samples"][str(count)] = raw
             metrics.update(summary)
         if args.ui:
-            raw = json.loads(run(binary, "--bench-ui", Path(temp) / "10000", timeout=45))
+            env = dict(os.environ, RUSTFILES_BENCH_QUALITY=args.quality)
+            raw = json.loads(subprocess.check_output(
+                [binary, "--bench-ui", Path(temp) / "10000"], env=env, cwd=ROOT, timeout=45))
+            if raw["quality"].lower() != args.quality:
+                raise ValueError("Qualidade gráfica diferente da solicitada")
+            # Os relatórios anteriores usavam sempre o modo equilibrado.
+            if args.quality != "balanced":
+                environment.update(quality=args.quality, shader_ready=raw["shader_ready"])
             if raw["items"] != 10_000:
                 raise ValueError("Quantidade inesperada na janela de teste")
             environment.update(width=raw["width"], height=raw["height"], desktop=os.getenv("XDG_CURRENT_DESKTOP"))

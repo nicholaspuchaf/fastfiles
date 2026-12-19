@@ -34,4 +34,13 @@ A grade virtualiza linhas de 132 px e reserva uma área de até 118 × 84 px par
 
 O material usa transparência nativa solicitada ao GPUI, uma máscara vetorial de reflexo e gradientes. O modo opaco dispensa o desfoque. As transições de abertura duram entre 130 e 200 ms e podem ser desligadas. As capturas virtuais usam o quadro final. Conferimos a grade escura em 1080 × 620, a prévia clara em 760 × 480 e a lista opaca com o menu em 600 × 440.
 
-Ainda falta validar o desfoque em um compositor real e medir o custo de cada efeito. Refração por shader, reflexos que seguem o cursor, arraste entre aplicativos, zoom e prévias de PDF, áudio e vídeo permanecem pendentes.
+Ainda falta validar o desfoque em um compositor real e medir o custo de cada efeito. O [backlog](../../BACKLOG.md) acompanha os recursos implementados desde essa revisão.
+
+## Etapa 7
+
+A janela GPUI já tem superfícies translúcidas, lista virtualizada, ícones vetoriais em camadas e menus de ações. A API pública não fornece o framebuffer do compositor. A Etapa 7 usa um material interno com refração WGSL pré-calculada fora da thread gráfica e reflexo posicionado pelo cursor. O modo equilibrado preserva o comportamento inicial. O modo desempenho dispensa os efeitos. Manter os temas originais, oferecer variações e salvar cores e ícones por caminho.
+
+1. Reaproveitar a validação e a publicação exclusiva dos ZIPs nos demais formatos. Conferir conteúdo após criar e extrair cada formato.
+2. Integrar os materiais e transições sem animar toda a árvore de arquivos. Verificar inatividade, redução de movimento e troca de temas.
+3. Reutilizar ações no menu radial e nos submenus. Testar teclado, capturas de janelas pequenas e grandes e preferências salvas.
+4. Comparar os tempos da janela e de listagem com a referência local e verificar a compilação cruzada.

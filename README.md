@@ -28,9 +28,9 @@ O Rustfiles é um explorador de arquivos para computador, desenvolvido em Rust c
 | Operações | Criar arquivos e pastas, copiar, recortar, colar, duplicar, mover, renomear e enviar à lixeira. A renomeação em lote mostra os nomes propostos, permite numeração e detecta colisões antes da confirmação. |
 | Transferências | Acompanhar até quatro lotes simultâneos por janela. Ver progresso, velocidade e tempo estimado, pausar, retomar ou cancelar. Em conflitos, ignorar, manter ambos ou substituir arquivos compatíveis. |
 | Proteção dos dados | Conferir os bytes copiados, desfazer e refazer até 50 lotes por janela, consultar os 100 lotes mais recentes e revisar operações interrompidas. A recuperação depende da fase em que ocorreu a falha. |
-| Compactados | [Navegar e extrair](#arquivos-compactados) em sete formatos, verificar a integridade e criar ZIPs com ou sem senha. |
+| Compactados | [Navegar e extrair](#arquivos-compactados) em sete formatos, criar pacotes nos mesmos formatos e verificar a integridade. ZIP admite senha. |
 | Prévia rápida | Pressionar Espaço para ver imagens, SVG, dados EXIF, apresentações de slides, PDF paginado, vídeo, áudio, texto, código, Markdown e amostras de fontes. Consulte os [formatos, controles e leitores opcionais](#directlook). |
-| Aparência e idioma | Usar temas claro e escuro, ajustar densidade, transparência e animações, escolher português ou inglês ou acompanhar o idioma do sistema. As preferências ficam salvas. |
+| Aparência e idioma | Usar [temas e ícones personalizados](#aparência-e-liquid-glass), ajustar o destaque, a densidade, a transparência e as animações, escolher português ou inglês ou acompanhar o idioma do sistema. As preferências ficam salvas. |
 | Desktop Linux | [Configurar o Linux](docs/LINUX.md) para abrir pastas no Rustfiles, usar atalhos no Sway e Hyprland, arrastar arquivos entre aplicativos, escolher **Abrir com…** e receber notificações. Há um seletor experimental para o portal de arquivos. |
 | Dispositivos e rede | Ver espaço disponível, montar e desmontar dispositivos USB via UDisks e navegar por SMB, SFTP e Android via GVfs. |
 | Comandos e integrações | Usar o menu de contexto, pesquisar ações na paleta, personalizar atalhos da paleta e abrir a pasta no terminal, no VS Code, no Zed ou no editor configurado. |
@@ -56,13 +56,15 @@ Use **Enter** ou um duplo clique para abrir o pacote. Navegue pelas subpastas, f
 | Formato | Navegar, extrair e verificar | Criar | Senha |
 | --- | --- | --- | --- |
 | ZIP | Sim | Sim | Leitura e criação com AES-256 |
-| 7Z e RAR | Sim, para as variantes compatíveis com os leitores | Não | Não |
-| TAR, TAR.GZ e TAR.ZST | Sim, inclusive .tgz e .tzst | Não | Não |
-| ISO 9660 | Sim | Não | Não |
+| 7Z e RAR | Sim, para as variantes compatíveis com os leitores | Sim | Não |
+| TAR, TAR.GZ e TAR.ZST | Sim, inclusive .tgz e .tzst | Sim | Não |
+| ISO 9660 | Sim | Sim | Não |
 
 - **Extrair tudo** cria uma pasta ao lado do pacote. Para extrair apenas parte dele, marque arquivos ou pastas e use **Extrair seleção**. Se o nome já existir, o Rustfiles tenta o sufixo `.extracted`. Se ambos estiverem ocupados, a operação para.
 - **Arrastar** para uma pasta real, outra aba ou o segundo painel extrai uma cópia. Um item mantém seu nome. Vários itens ficam agrupados em uma nova pasta. O original permanece intacto mesmo com Shift.
-- **Compactar em ZIP** e **Criar ZIP com senha** ficam no menu do botão direito dos itens selecionados em uma pasta real. O ZIP recebe o nome do primeiro item com o sufixo `.zip`. A barra mostra o progresso por bytes. O programa relê o pacote antes de publicá-lo. A senha protege o conteúdo dos arquivos, mas os nomes continuam visíveis.
+- **Compactar em…** aparece ao clicar com o botão direito na seleção em uma pasta real. Escolha a extensão. O novo pacote recebe o nome do primeiro item seguido da extensão. O Rustfiles preserva os originais e recusa sobrescrever o destino. TAR simples e ISO agrupam os arquivos sem reduzir o tamanho.
+- **Criar ZIP com senha** protege o conteúdo dos arquivos. Os nomes continuam visíveis. Ao extrair um ZIP protegido, informe a senha na barra de ações.
+- **Extrair aqui** no menu do pacote cria uma pasta ao lado dele sem precisar abri-lo. A criação usa progresso por bytes, atualizado por arquivo no RAR. Antes de publicar, o Rustfiles relê o pacote com o leitor do próprio aplicativo.
 - **Verificar integridade** lê o conteúdo e confere os tamanhos e as somas disponíveis no formato. Em TAR simples e ISO, a leitura pode deixar de detectar alterações nos dados. A verificação não comprova a origem do pacote.
 
 A extração usa uma pasta temporária no destino e recusa caminhos absolutos, segmentos `..`, nomes de dispositivos, links e arquivos especiais. O limite é de 100 mil entradas e 16 GiB declarados após descompactação, inclusive para extrações parciais. Os leitores podem impor limites menores. Não há edição interna, pausa ou desfazer para essas operações. Extraia os itens antes de abri-los em outros aplicativos.
@@ -84,9 +86,9 @@ Os itens abaixo distinguem melhorias de funções existentes, recursos novos e t
 
 ### Recursos planejados
 
-- **Arquivos compactados** — editar pacotes existentes, criar outros formatos e ampliar o suporte a senhas para 7Z e RAR.
+- **Arquivos compactados** — editar pacotes existentes, lidar com múltiplos volumes e ampliar o suporte a senhas para 7Z e RAR.
 - **Organização de pastas** — reunir arquivos de várias subpastas em um nível, com prévia de conflitos, registro das origens e opção de desfazer.
-- **Conversão de arquivos** — oferecer conversões pelo menu de contexto e um menu radial acionado pelo botão do meio.
+- **Conversão de arquivos** — oferecer conversões nos menus de contexto e radial.
 - **Rede** — permitir reconexão após quedas e ampliar as operações de escrita em sistemas remotos.
 
 Há também propostas em estudo, sem compromisso de entrega. Entre elas estão alternar a renderização entre GPU e CPU, oferecer complementos opcionais e experimentar uma área de trabalho própria com barra de aplicativos e menu Iniciar.
@@ -162,7 +164,21 @@ Os leitores externos são opcionais e precisam estar no `PATH`. O Poppler fornec
 
 Imagens acima de 16 MiB, dimensões acima de 8192 px por lado, links simbólicos e formatos incompatíveis podem ficar sem prévia. Os limites de memória do decodificador também podem impedir a leitura. O cache em memória guarda até 256 miniaturas e três prévias. No Linux, o Rustfiles acompanha mudanças por `inotify` em ciclos de cerca de 220 ms. No Windows, verifica a data de modificação das pastas. F5 continua disponível para sistemas de arquivos sem notificações.
 
-Em Configurações, o ícone de camadas alterna Liquid Glass e o de brilhos alterna as animações. O efeito combina reflexos vetoriais, gradientes e transparência. O desfoque depende do compositor. O modo opaco desativa os reflexos e a transparência.
+### Aparência e Liquid Glass
+
+Em **Configurações**, escolha o tema do sistema, claro, escuro, Oceano, Floresta ou Ameixa. Selecione uma das seis cores de destaque ou use **Padrão** para acompanhar o tema. O ícone de camadas alterna o vidro e o de brilhos controla o movimento.
+
+| Efeitos | Resultado |
+| --- | --- |
+| Desempenho | Superfícies opacas, sem reflexos nem animações. Ao sair deste modo, os controles anteriores voltam a valer. |
+| Equilibrado | Padrão inicial. Reflexo estático e transparência que diminui quando a janela perde o foco. |
+| Alto | Com o vidro e as animações habilitados, o reflexo acompanha o ponteiro. Um shader WGSL calcula a refração sobre um fundo interno uma vez por processo. A textura é opcional e o desfoque depende do compositor. |
+
+A navegação para dentro e para fora de pastas, a troca entre lista e grade e a reordenação por coluna usam transições de 160 ms. O botão do meio sobre um item ou área vazia abre o **menu radial**. Passe o ponteiro sobre um símbolo para ver a ação e clique para executar. No menu convencional, use → ou Enter para entrar em um submenu e ← ou Esc para retornar.
+
+Para personalizar uma pasta, abra **Ícone da pasta** no menu do botão direito. Escolha Código, Imagens, Música, Vídeo ou Padrão. Os ícones vetoriais ficam em `assets/rustfiles/`. A escolha fica no perfil, associada ao caminho da pasta.
+
+Para criar uma paleta própria, salve `theme.json` ao lado de `preferences.json` e reinicie o Rustfiles. Em **Configurações**, selecione **Meu tema** e restaure **Padrão** em Destaque. Cada cor é um inteiro RGB decimal de 0 a 16777215. Campos ausentes herdam o tema escuro. Um exemplo mínimo é `{"window": 660510, "surface": 1120298, "accent": 7650047}`. Também é possível definir `hover`, `selected`, `border`, `text`, `secondary` e `muted`.
 
 ### Organização e atalhos
 
@@ -267,7 +283,7 @@ python3 tools/performance.py --ui --output target/performance/base-local.json
 python3 tools/performance.py --ui --baseline target/performance/base-local.json
 ```
 
-A comparação exige o mesmo modo, ambiente e dimensões da janela. Os relatórios existentes são preservados. Por padrão, o comando retorna erro em regressões acima de 25%, respeitando uma margem mínima de 1 ms ou 1 MiB e de 0,25 ponto percentual de CPU. Os máximos isolados são informativos. Ajuste a fração com `--tolerance 0.15` ou use `--strict` para também falhar por metas absolutas. Esses limites são propostas iniciais.
+Para medir os efeitos, acrescente `--quality fast`, `--quality balanced` ou `--quality high` a `python3 tools/performance.py --ui`. O campo `ui.shader_ready` registra se a textura de refração ficou pronta até o fim da rolagem e filtragem. A comparação exige a mesma qualidade, ambiente e dimensões da janela. Os relatórios existentes são preservados. Por padrão, o comando retorna erro em regressões acima de 25%, respeitando uma margem mínima de 1 ms ou 1 MiB e de 0,25 ponto percentual de CPU. Os máximos isolados são informativos. Ajuste a fração com `--tolerance 0.15` ou use `--strict` para também falhar por metas absolutas. Esses limites são propostas iniciais.
 
 Na janela, os tempos são medidos desde a entrada em `main` até o primeiro quadro informado pelo GPUI e até o primeiro quadro com itens disponíveis. A rolagem usa 120 deslocamentos em 10 mil arquivos. Os 24 eventos de filtro alternam o dígito 7 e Backspace. O relatório separa o tempo do manipulador de teclado do intervalo até o próximo quadro, que inclui a cadência do compositor. A CPU em repouso é medida por três segundos, em percentual de um núcleo. A memória é o RSS do processo. [Amostras da primeira rodada em Wayland](docs/performance/etapas-1-5.json).
 

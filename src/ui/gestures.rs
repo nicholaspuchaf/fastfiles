@@ -135,6 +135,13 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.high_glass()
+            && !self.prefs.still()
+            && !cx.reduce_motion()
+            && window.is_window_active()
+        {
+            cx.notify();
+        }
         if event.pressed_button != Some(MouseButton::Left) {
             self.end_gesture(window, cx);
             return;

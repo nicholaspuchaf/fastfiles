@@ -3,7 +3,7 @@
 mod create;
 mod readers;
 use crate::{listing::Entry, locale::tr};
-pub use create::compress;
+pub use create::{compress, compress_as, Format};
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File},
@@ -211,6 +211,16 @@ pub(crate) fn list(
     }
     crate::order::sort_entries(&mut entries);
     Ok((entries, cached.encrypted))
+}
+
+pub fn encrypted(root: &Path) -> Result<bool> {
+    if root
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return Ok(index_for(root)?.encrypted);
+    }
+    Ok(false)
 }
 
 pub fn verify(root: &Path, password: &str) -> Result<()> {
