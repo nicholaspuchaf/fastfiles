@@ -15,12 +15,23 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
     let folder = std::path::absolute(args.next().unwrap_or_else(|| ".".into()))?;
     let mut details = false;
     let mut menu = false;
-    let mut selection = None;
+    let mut selection = Vec::new();
+    let mut grid = false;
+    let mut preview = false;
+    let mut opaque = false;
+    let mut split = None;
     while let Some(option) = args.next() {
         match option.as_str() {
             "--details" => details = true,
             "--menu" => menu = true,
-            "--select" => selection = Some(args.next().ok_or("Informe o nome após --select")?),
+            "--grid" => grid = true,
+            "--preview" => preview = true,
+            "--opaque" => opaque = true,
+            "--split" => {
+                let path = args.next().ok_or("Informe a segunda pasta após --split")?;
+                split = Some(std::path::absolute(path)?);
+            }
+            "--select" => selection.push(args.next().ok_or("Informe o nome após --select")?),
             _ => return Err(format!("Opção desconhecida: {option}").into()),
         }
     }
@@ -32,7 +43,14 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
         gpui_platform::current_headless_renderer,
     );
     let window = app.open_window(size(px(width as f32), px(height as f32)), |window, cx| {
-        cx.new(|cx| Explorer::new(window, cx, Some(folder)))
+        cx.new(|cx| {
+            let mut app = Explorer::new(window, cx, Some(folder));
+            if let Some(path) = split {
+                app.pages.push(Page::new(path, grid));
+                app.dispatch(Action::Split, cx);
+            }
+            app
+        })
     })?;
     // A fila de arquivos usa tempo real, mas o GPUI de testes usa um relógio simulado.
     app.simulate_window_scale_factor_change(window.into(), 1.0);
@@ -50,20 +68,29 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
         window.update(cx, |view, _, cx| -> Result<(), String> {
             view.prefs = preferences::Preferences {
                 details,
+                grid,
+                opaque,
+                reduce_motion: true,
                 ..Default::default()
             };
-            if let Some(name) = selection {
+            view.pages[view.active].grid = grid;
+            for name in selection {
                 let page = &mut view.pages[view.active];
-                let index = page
-                    .tab
-                    .listing
-                    .entries
+                let index = view
+                    .visible
                     .iter()
-                    .position(|entry| entry.name == name)
+                    .position(|&i| page.tab.listing.entries[i].name == name)
                     .ok_or_else(|| format!("Item ausente: {name}"))?;
-                page.selected = Some(page.tab.listing.entries[index].path.clone());
-                page.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+                view.select(index, true, false);
             }
+            if preview && view.pages[view.active].selected.is_none() {
+                return Err("Use --preview com --select".into());
+            }
+            view.preview = preview;
+            view.layout =
+                ui::design::Layout::new(width as f32, &view.prefs, details && width >= 1000);
+            view.scroll_to_selection();
+            view.preload_media();
             if menu {
                 view.show_menu(point(px(width as f32 * 0.42), px(190.)), cx);
             }
@@ -78,4 +105,133 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
     frame.save(&output)?;
     println!("{}", output.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{preferences, Duration, Explorer, Instant};
+    use gpui::{point, px, size, Modifiers, MouseButton};
+    #[gpui::test]
+    fn filter_and_hidden_state_are_per_tab(cx: &mut gpui::TestAppContext) {
+        let root = tempfile::tempdir().unwrap();
+        for name in [".alpha", "alpha", "beta"] {
+            std::fs::write(root.path().join(name), b"abc").unwrap();
+        }
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(root.path().into()));
+            app.save = std::sync::mpsc::channel().0;
+            app.pages.push(crate::Page::new(root.path().into(), false));
+            for page in &mut app.pages {
+                let listing = &mut page.tab.listing;
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while listing.loading {
+                    assert!(Instant::now() < deadline);
+                    listing.poll();
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }
+            app.filter_rows();
+            app
+        });
+        cx.simulate_keystrokes("ctrl-f l ctrl-h enter ctrl-a");
+        assert_eq!(view.read_with(cx, |a, _| a.pages[0].selection_bytes), 6);
+        view.update(cx, |a, cx| a.dispatch(crate::Action::Switch(1), cx));
+        assert_eq!(view.read_with(cx, |a, _| a.visible.len()), 2);
+        cx.simulate_keystrokes("ctrl-f b enter");
+        assert_eq!(view.read_with(cx, |a, _| a.visible.len()), 1);
+        view.update(cx, |a, cx| a.dispatch(crate::Action::Switch(0), cx));
+        assert_eq!(view.read_with(cx, |a, _| a.visible.len()), 2);
+        cx.simulate_keystrokes("ctrl-h");
+        assert_eq!(view.read_with(cx, |a, _| a.pages[0].selection_bytes), 3);
+        assert_eq!(view.read_with(cx, |a, _| a.visible.len()), 1);
+    }
+
+    #[gpui::test]
+    fn drag_copies_by_default(cx: &mut gpui::TestAppContext) {
+        check_drag(cx, false);
+    }
+
+    #[gpui::test]
+    fn shift_drag_moves_files(cx: &mut gpui::TestAppContext) {
+        check_drag(cx, true);
+    }
+
+    fn check_drag(cx: &mut gpui::TestAppContext, moving: bool) {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path();
+        std::fs::create_dir(folder.join("destino")).unwrap();
+        for name in ["a.txt", "b.txt"] {
+            std::fs::write(folder.join(name), name).unwrap();
+        }
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut app = Explorer::new(window, cx, Some(folder.into()));
+            app.prefs = preferences::Preferences {
+                reduce_motion: true,
+                ..Default::default()
+            };
+            app.save = std::sync::mpsc::channel().0;
+            app.pages[0].grid = true;
+            let listing = &mut app.pages[0].tab.listing;
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while listing.loading {
+                assert!(Instant::now() < deadline);
+                listing.poll();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            app.filter_rows();
+            app
+        });
+        cx.simulate_resize(size(px(1060.), px(680.)));
+        cx.run_until_parked();
+        let dest = point(px(310.), px(188.));
+        let first = point(px(465.), px(188.));
+        let second = point(px(630.), px(188.));
+        cx.simulate_click(first, Modifiers::default());
+        assert_eq!(
+            view.read_with(cx, |app, _| app.pages[0].selected.clone()),
+            Some(folder.join("a.txt"))
+        );
+        cx.simulate_keystrokes("ctrl-1");
+        assert!(!view.read_with(cx, |app, _| app.pages[0].grid));
+        cx.simulate_keystrokes("ctrl-2");
+        assert!(view.read_with(cx, |app, _| app.pages[0].grid));
+        cx.simulate_keystrokes("space");
+        assert!(view.read_with(cx, |app, _| app.preview));
+        cx.simulate_keystrokes("right");
+        assert_eq!(
+            view.read_with(cx, |app, _| app.pages[0].selected.clone()),
+            Some(folder.join("b.txt"))
+        );
+        cx.simulate_keystrokes("left");
+        cx.simulate_keystrokes("escape");
+        cx.simulate_click(
+            second,
+            Modifiers {
+                control: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(view.read_with(cx, |app, _| app.pages[0].selection.len()), 2);
+        cx.simulate_mouse_down(first, MouseButton::Left, Modifiers::default());
+        cx.simulate_mouse_move(
+            point(px(445.), px(188.)),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+        let keys = Modifiers {
+            shift: moving,
+            ..Default::default()
+        };
+        cx.simulate_modifiers_change(keys);
+        cx.simulate_mouse_move(dest, MouseButton::Left, keys);
+        cx.simulate_mouse_up(dest, MouseButton::Left, keys);
+        cx.run_until_parked();
+        for name in ["a.txt", "b.txt"] {
+            assert_eq!(folder.join(name).exists(), !moving);
+            assert_eq!(
+                std::fs::read_to_string(folder.join("destino").join(name)).unwrap(),
+                name
+            );
+        }
+    }
 }

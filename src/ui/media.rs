@@ -47,9 +47,14 @@ pub(crate) struct Media {
     thumbnails: VecDeque<Key>,
     previews: VecDeque<Key>,
     pending: Vec<Key>,
+    frame_thumbnails: usize,
 }
 
 impl Media {
+    pub(super) fn begin_frame(&mut self) {
+        self.frame_thumbnails = 0;
+    }
+
     fn insert(&mut self, key: Key, content: Content) -> Option<Arc<RenderImage>> {
         let (queue, capacity) = if key.preview {
             (&mut self.previews, 3)
@@ -120,7 +125,7 @@ fn read_content(key: &Key) -> Option<Content> {
         if bytes.len() as u64 > IMAGE_BYTES {
             return None;
         }
-        return decode(bytes, format, if key.preview { 960 } else { 64 });
+        return decode(bytes, format, if key.preview { 1280 } else { 160 });
     }
     if !key.preview {
         return None;
@@ -189,13 +194,17 @@ impl Explorer {
         if entry.is_dir || entry.size > IMAGE_BYTES || image_format(&entry.path).is_none() {
             return None;
         }
+        // Uma janela enorme não deve desalojar e recarregar as mesmas imagens a cada quadro.
+        if self.media.frame_thumbnails >= THUMBNAILS {
+            return None;
+        }
+        self.media.frame_thumbnails += 1;
         let Content::Picture(image) = self.request_media(Key::new(entry, false), cx)? else {
             return None;
         };
-        let side = if self.prefs.density == 1 { 17. } else { 20. };
         Some(
             img(image)
-                .size(px(side))
+                .size_full()
                 .flex_shrink_0()
                 .object_fit(ObjectFit::Contain)
                 .into_any_element(),
@@ -235,9 +244,13 @@ impl Explorer {
             .min_w_0()
             .text_color(rgb(self.style.secondary));
         let content = match data {
-            Some(Content::Picture(image)) => {
-                body.child(img(image).size_full().object_fit(ObjectFit::Contain))
-            }
+            Some(Content::Picture(image)) => body.relative().child(
+                img(image)
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                    .object_fit(ObjectFit::Contain),
+            ),
             Some(Content::Text(text)) => body.child(
                 div()
                     .id("preview-text")
@@ -249,7 +262,7 @@ impl Explorer {
             None => body.child("Carregando…"),
         };
         panel
-            .child(div().truncate().child(entry.name))
+            .child(div().pr_8().truncate().child(entry.name))
             .child(content)
             .into_any_element()
     }
@@ -279,5 +292,73 @@ impl Explorer {
                 self.media.insert(key, content);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{read_content, Content, Key, Media, Path, TEXT_BYTES, THUMBNAILS};
+
+    fn key(path: &Path) -> Key {
+        let metadata = path.metadata().unwrap();
+        Key {
+            path: path.to_path_buf(),
+            modified: metadata.modified().ok(),
+            size: metadata.len(),
+            preview: true,
+        }
+    }
+
+    #[test]
+    fn thumbnail_is_bgra_and_scaled() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("sample.png");
+        image::RgbImage::from_pixel(320, 160, image::Rgb([32, 64, 128]))
+            .save(&path)
+            .unwrap();
+        let mut request = key(&path);
+        request.preview = false;
+        let Some(Content::Picture(image)) = read_content(&request) else {
+            panic!("expected thumbnail");
+        };
+        let bytes = image.as_bytes(0).unwrap();
+        assert_eq!(bytes.len(), 160 * 80 * 4);
+        assert_eq!(&bytes[..4], &[128, 64, 32, 255]);
+    }
+
+    #[test]
+    fn preview_truncates_on_character_boundary_and_skips_binary_and_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("sample");
+        let prefix = "a".repeat(TEXT_BYTES as usize - 1);
+        std::fs::write(&path, format!("{prefix}á")).unwrap();
+        let request = key(&path);
+        let Some(Content::Text(text)) = read_content(&request) else {
+            panic!("expected text");
+        };
+        assert_eq!(&*text, format!("{prefix}\n…"));
+        let link = temp.path().join("link");
+        std::os::unix::fs::symlink(&path, &link).unwrap();
+        assert!(read_content(&key(&link)).is_none());
+        std::fs::write(&path, b"abc\0").unwrap();
+        assert!(read_content(&key(&path)).is_none());
+        assert!(read_content(&request).is_none());
+    }
+
+    #[test]
+    fn cache_limits_are_independent() {
+        let mut media = Media::default();
+        for i in 0..THUMBNAILS + 5 {
+            for preview in [true, false] {
+                let key = Key {
+                    path: i.to_string().into(),
+                    modified: None,
+                    size: 0,
+                    preview,
+                };
+                media.insert(key, Content::Unavailable);
+            }
+        }
+        assert_eq!(media.cache.len(), THUMBNAILS + 3);
     }
 }

@@ -1,9 +1,17 @@
+mod clipboard;
 mod commands;
-mod selection;
+mod desktop;
+mod folder_size;
+mod volumes;
+mod watch;
+mod workspace;
+use rustfiles::order::{self, SortKey};
 mod drag;
+mod selection;
 use std::collections::HashSet;
 mod performance;
 mod preferences;
+mod profile;
 #[cfg(feature = "screenshot")]
 mod screenshot;
 mod ui;
@@ -14,6 +22,10 @@ use rustfiles::navigation::Tab;
 use std::{path::PathBuf, process::Command, time::Duration};
 
 struct Page {
+    filter: String,
+    recursive: bool,
+    sort: SortKey,
+    hidden: bool,
     grid: bool,
     reverse: bool,
     timing: Timing,
@@ -21,25 +33,39 @@ struct Page {
     scroll: UniformListScrollHandle,
     selected: Option<PathBuf>,
     selection: HashSet<PathBuf>,
+    selection_bytes: u64,
     anchor: Option<PathBuf>,
 }
 
 impl Page {
+    fn load_view(&mut self) {
+        if self.recursive {
+            self.tab.listing.search(self.tab.path.clone(), self.hidden);
+        } else {
+            self.tab.refresh();
+        }
+    }
+
     fn reload(&mut self) {
         self.timing = Timing::default();
         self.clear_selection();
-        self.tab.refresh();
+        self.load_view();
     }
 
     fn new(path: PathBuf, grid: bool) -> Self {
         Self {
             grid,
+            filter: String::new(),
+            recursive: false,
+            sort: SortKey::Name,
+            hidden: false,
             reverse: false,
             timing: Timing::default(),
             tab: Tab::new(path),
             scroll: UniformListScrollHandle::new(),
             selected: None,
             selection: HashSet::new(),
+            selection_bytes: 0,
             anchor: None,
         }
     }
@@ -50,12 +76,17 @@ enum Field {
     Address,
     Filter,
     Create,
+    NewFile,
     Rename,
     Trash,
 }
 
 #[derive(Clone)]
 enum Action {
+    Split,
+    OtherPane,
+    Reopen,
+    Detach(usize),
     Activate(PathBuf),
     CopyPath,
     Details,
@@ -69,8 +100,14 @@ enum Action {
     Motion,
     Preview,
     Reverse,
+    Sort(SortKey),
+    Favorite(PathBuf),
+    Hidden,
+    Terminal,
+    Duplicate,
     ClearFilter,
     Create,
+    NewFile,
     Rename,
     Copy,
     Cut,
@@ -90,8 +127,13 @@ enum Action {
 }
 
 struct Explorer {
+    workspace: workspace::Workspace,
+    gestures: ui::gestures::Gestures,
+    volumes: Vec<volumes::Volume>,
+    folder_size: Option<folder_size::FolderSize>,
     media: ui::media::Media,
     preview: bool,
+    applied_opaque: bool,
     style: ui::design::Palette,
     layout: ui::design::Layout,
     prefs: preferences::Preferences,
@@ -101,6 +143,8 @@ struct Explorer {
     settings: bool,
 
     polling: bool,
+    changed_folders: HashSet<PathBuf>,
+    local_clipboard: bool,
     clipboard: Option<(Vec<PathBuf>, bool)>,
     busy: bool,
     draft: String,
@@ -111,7 +155,6 @@ struct Explorer {
     focus: FocusHandle,
     editing: Option<Field>,
     address: String,
-    filter: String,
     visible: Vec<usize>,
     places: Vec<(String, PathBuf)>,
 }
@@ -140,11 +183,16 @@ impl Explorer {
         window.focus(&focus, cx);
         let prefs = preferences::Preferences::load();
         let mut app = Self {
+            workspace: Default::default(),
+            gestures: Default::default(),
+            volumes: Default::default(),
+            folder_size: None,
             media: Default::default(),
             preview: false,
+            applied_opaque: false,
             style: ui::design::DARK,
             layout: Default::default(),
-            prefs,
+            prefs: prefs.clone(),
             save: preferences::writer(),
             menu: None,
             theme_override: match std::env::var("RUSTFILES_THEME").as_deref() {
@@ -156,6 +204,8 @@ impl Explorer {
             settings: false,
 
             polling: false,
+            changed_folders: HashSet::new(),
+            local_clipboard: false,
             clipboard: None,
             busy: false,
             draft: String::new(),
@@ -166,11 +216,15 @@ impl Explorer {
             focus,
             editing: None,
             address: String::new(),
-            filter: String::new(),
             visible: vec![],
             places,
         };
         app.watch_loading(cx);
+        if !cfg!(test)
+            && std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--screenshot"))
+        {
+            app.start_monitor(cx);
+        }
         app
     }
 
@@ -185,10 +239,16 @@ impl Explorer {
                 .timer(Duration::from_millis(10))
                 .await;
             let pending = view.update(cx, |app, cx| {
+                let mut refresh_other = false;
                 for (index, other) in app.pages.iter_mut().enumerate() {
                     if index != app.active && other.tab.listing.poll() {
                         other.timing.record(&other.tab.listing);
+                        refresh_other |= app.workspace.other == Some(index);
                     }
+                }
+                if refresh_other {
+                    app.refresh_other_pane();
+                    cx.notify();
                 }
                 let page = &mut app.pages[app.active];
                 if page.tab.listing.poll() {
@@ -207,20 +267,28 @@ impl Explorer {
     }
 
     fn filter_rows(&mut self) {
-        let query = self.filter.to_lowercase();
-        let entries = &self.pages[self.active].tab.listing.entries;
-        self.visible = (0..entries.len())
-            .filter(|&i| query.is_empty() || entries[i].name.to_lowercase().contains(&query))
-            .collect();
-        if self.pages[self.active].reverse && !self.pages[self.active].tab.listing.loading {
-            let split = self.visible.partition_point(|&index| entries[index].is_dir);
-            self.visible[..split].reverse();
-            self.visible[split..].reverse();
-        }
+        let page = &self.pages[self.active];
+        let listing = &page.tab.listing;
+        self.visible = order::visible(
+            &listing.entries,
+            &page.filter,
+            page.hidden,
+            page.sort,
+            page.reverse,
+            listing.loading,
+        );
     }
 
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
         self.menu = None;
+        if self.workspace_action(&action, cx) {
+            return;
+        }
+        if matches!(action, Action::Preview) {
+            self.preview = !self.preview && self.pages[self.active].selection.len() == 1;
+            cx.notify();
+            return;
+        }
         if matches!(
             action,
             Action::Details
@@ -257,7 +325,7 @@ impl Explorer {
                 _ => unreachable!(),
             }
             if !matches!(action, Action::Settings) {
-                let _ = self.save.send(self.prefs);
+                let _ = self.save.send(self.prefs.clone());
             }
             cx.notify();
             return;
@@ -265,6 +333,8 @@ impl Explorer {
         if matches!(
             action,
             Action::Create
+                | Action::NewFile
+                | Action::Duplicate
                 | Action::Rename
                 | Action::Copy
                 | Action::Cut
@@ -282,6 +352,7 @@ impl Explorer {
             self.message.clear();
         }
         self.editing = None;
+        let sorting = matches!(action, Action::Sort(_) | Action::Reverse);
         let navigating = matches!(
             action,
             Action::Back | Action::Forward | Action::Up | Action::Open(_)
@@ -289,41 +360,66 @@ impl Explorer {
         let page = &mut self.pages[self.active];
         let previous = page.tab.path.clone();
         match action {
-            Action::Preview => self.preview = !self.preview && page.selected.is_some(),
             Action::Activate(path) => {
                 self.activate(path, cx);
                 cx.notify();
                 return;
             }
             Action::CopyPath => {
-                let path = page.selected.as_ref().unwrap_or(&page.tab.path);
-                cx.write_to_clipboard(ClipboardItem::new_string(
-                    path.to_string_lossy().into_owned(),
-                ));
-                self.message = "Caminho copiado".into();
+                let text = if page.selection.len() > 1 {
+                    self.selected_paths()
+                        .iter()
+                        .map(|path| path.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                } else {
+                    page.selected
+                        .as_ref()
+                        .unwrap_or(&page.tab.path)
+                        .to_string_lossy()
+                        .into_owned()
+                };
+                self.local_clipboard = false;
+                self.clipboard = None;
+                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                self.message = "Copiado para a área de transferência".into();
             }
+            Action::Favorite(path) => self.toggle_favorite(path),
+            Action::Sort(key) => {
+                page.reverse = page.sort == key && !page.reverse;
+                page.sort = key;
+            }
+            Action::Hidden => {
+                page.hidden = !page.hidden;
+                if page.recursive {
+                    page.reload();
+                }
+                if !page.hidden {
+                    page.selection.retain(|path| {
+                        !path
+                            .file_name()
+                            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+                    });
+                    if page
+                        .selected
+                        .as_ref()
+                        .is_some_and(|path| !page.selection.contains(path))
+                    {
+                        page.selected = page.selection.iter().next().cloned();
+                    }
+                    page.anchor = page.selected.clone();
+                    page.recount_selection();
+                }
+            }
+            Action::Terminal => self.launch_terminal(previous.clone(), cx),
             Action::Reverse => page.reverse = !page.reverse,
-            Action::ClearFilter => self.filter.clear(),
+            Action::ClearFilter => page.filter.clear(),
             Action::Back => page.tab.back(),
             Action::Forward => page.tab.forward(),
             Action::Up => page.tab.up(),
             Action::Refresh => page.reload(),
             Action::Open(path) if path == previous => page.reload(),
             Action::Open(path) => page.tab.navigate(path),
-            Action::New => {
-                let grid = page.grid;
-                self.pages.push(Page::new(previous.clone(), grid));
-                self.active = self.pages.len() - 1;
-            }
-            Action::Switch(index) => self.active = index,
-            Action::Close(index) => {
-                if self.pages.len() > 1 {
-                    self.pages.remove(index);
-                    if index < self.active || self.active == self.pages.len() {
-                        self.active -= 1;
-                    }
-                }
-            }
             Action::Edit(field) => {
                 self.editing = Some(field);
                 self.address = previous.display().to_string();
@@ -332,7 +428,8 @@ impl Explorer {
         }
         let page = &mut self.pages[self.active];
         if navigating && page.tab.path != previous {
-            self.filter.clear();
+            page.filter.clear();
+            page.recursive = false;
             page.timing = Timing::default();
         }
         self.timing = page.timing.label();
@@ -346,6 +443,9 @@ impl Explorer {
         }
         self.watch_loading(cx);
         self.filter_rows();
+        if sorting {
+            self.scroll_to_selection();
+        }
         cx.notify();
     }
 
@@ -355,11 +455,7 @@ impl Explorer {
             if entry.is_dir {
                 self.dispatch(Action::Open(path), cx);
             } else {
-                std::thread::spawn(move || {
-                    if let Err(error) = Command::new("xdg-open").arg(path).status() {
-                        eprintln!("{error}");
-                    }
-                });
+                self.open_external(path, cx);
             }
         }
     }
@@ -368,14 +464,24 @@ impl Explorer {
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
         let modifiers = stroke.modifiers;
+        if self.editing.is_none() && key == "space" && event.is_held {
+            return;
+        }
         if self.preview {
             if matches!(key, "space" | "escape") {
                 self.dispatch(Action::Preview, cx);
+            } else if matches!(key, "left" | "right") && self.move_cursor(key, false) {
+                cx.notify();
             }
             return;
         }
         if self.menu.is_some() {
             return self.menu_key(key, cx);
+        }
+        if modifiers.control && key == "h" && self.editing == Some(Field::Filter) {
+            self.dispatch(Action::Hidden, cx);
+            self.editing = Some(Field::Filter);
+            return;
         }
         if self.editing.is_none() {
             if key == "space" && !modifiers.control && !modifiers.alt {
@@ -401,6 +507,10 @@ impl Explorer {
             }
             let command = match (modifiers.control, key) {
                 (true, "n") if modifiers.shift => Some(Action::Create),
+                (true, "n") => Some(Action::NewFile),
+                (true, "d") => Some(Action::Duplicate),
+                (true, "h") => Some(Action::Hidden),
+                (false, "f4") => Some(Action::Terminal),
                 (true, "c") => Some(Action::Copy),
                 (true, "x") => Some(Action::Cut),
                 (true, "v") => Some(Action::Paste),
@@ -413,6 +523,10 @@ impl Explorer {
             }
         }
         let shortcut = match (modifiers.control, modifiers.alt, key) {
+            (false, false, "f3") => Some(Action::Split),
+            (false, false, "tab") if self.workspace.other.is_some() => Some(Action::OtherPane),
+            (true, false, "t") if modifiers.shift => Some(Action::Reopen),
+            (true, false, "w") if modifiers.shift => Some(Action::Detach(self.active)),
             (true, false, "t") => Some(Action::New),
             (true, false, "w") => Some(Action::Close(self.active)),
             (false, true, "d") | (true, false, "l") => Some(Action::Edit(Field::Address)),
@@ -438,12 +552,14 @@ impl Explorer {
         if key == "enter" {
             if matches!(
                 self.editing,
-                Some(Field::Create | Field::Rename | Field::Trash)
+                Some(Field::Create | Field::NewFile | Field::Rename | Field::Trash)
             ) {
                 return self.dispatch(Action::Confirm, cx);
             }
             match self.editing.take() {
-                Some(Field::Create | Field::Rename | Field::Trash) => unreachable!(),
+                Some(Field::Create | Field::NewFile | Field::Rename | Field::Trash) => {
+                    unreachable!()
+                }
                 Some(Field::Address) => {
                     let path = self.pages[self.active].tab.path.join(&self.address);
                     self.dispatch(Action::Open(path), cx);
@@ -461,10 +577,10 @@ impl Explorer {
         if field == Field::Trash {
             return;
         }
-        let input = if matches!(field, Field::Create | Field::Rename) {
+        let input = if matches!(field, Field::Create | Field::NewFile | Field::Rename) {
             &mut self.draft
         } else if field == Field::Filter {
-            &mut self.filter
+            &mut self.pages[self.active].filter
         } else {
             &mut self.address
         };
@@ -487,9 +603,9 @@ impl Explorer {
             _ => return,
         }
         if field == Field::Filter {
-            for page in &mut self.pages {
-                page.clear_selection();
-            }
+            let page = &mut self.pages[self.active];
+            page.clear_selection();
+            page.scroll = UniformListScrollHandle::new();
             self.filter_rows();
         }
         cx.notify();
@@ -497,6 +613,7 @@ impl Explorer {
 }
 
 fn main() {
+    let started = std::time::Instant::now();
     let argument = std::env::args_os().nth(1);
     if argument.as_deref() == Some(std::ffi::OsStr::new("--screenshot")) {
         #[cfg(feature = "screenshot")]
@@ -520,6 +637,16 @@ fn main() {
         }
         return;
     }
+    let profiling = argument.as_deref() == Some(std::ffi::OsStr::new("--bench-ui"));
+    let argument = if profiling {
+        std::env::args_os().nth(2)
+    } else {
+        argument
+    };
+    if profiling && argument.is_none() {
+        eprintln!("Uso: rustfiles --bench-ui PASTA");
+        std::process::exit(2);
+    }
     let start = argument.and_then(|path| std::path::absolute(path).ok());
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
@@ -531,7 +658,22 @@ fn main() {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
-                move |window, cx| cx.new(|cx| Explorer::new(window, cx, start)),
+                move |window, cx| {
+                    cx.new(|cx| {
+                        let restore = start.is_none();
+                        let mut app = Explorer::new(window, cx, start);
+                        if !profiling {
+                            app.install_session(restore, cx);
+                        }
+                        if profiling {
+                            app.prefs = preferences::Preferences::default();
+                            app.pages[0].grid = false;
+                            app.save = std::sync::mpsc::channel().0;
+                            profile::Profile::start(started, window, cx);
+                        }
+                        app
+                    })
+                },
             )
             .detach_and_log_err(cx);
             cx.activate(true);

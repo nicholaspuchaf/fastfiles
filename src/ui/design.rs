@@ -65,6 +65,7 @@ const LIGHT: Palette = Palette {
 #[derive(Default)]
 pub struct Layout {
     pub grid_columns: usize,
+    pub tile_height: f32,
     pub narrow: bool,
     pub rail: bool,
     pub sidebar: f32,
@@ -73,8 +74,8 @@ pub struct Layout {
     pub search: bool,
 }
 impl Layout {
-    pub fn new(width: f32, collapsed: bool, docked: bool) -> Self {
-        let rail = collapsed || width < 760.;
+    pub fn new(width: f32, prefs: &crate::preferences::Preferences, docked: bool) -> Self {
+        let rail = prefs.collapsed || width < 760.;
         let sidebar = if rail {
             48.
         } else if width < 1000. {
@@ -83,21 +84,22 @@ impl Layout {
             224.
         };
         let available = width - sidebar - if docked { 288. } else { 0. };
+        let zoom = f32::from(prefs.zoom) * 16.;
+        let widths = prefs.widths;
+        let minimum = 210. + widths.size + widths.date;
         Self {
-            grid_columns: (((available - 26.) / 138.) as usize).max(1),
+            grid_columns: (((available - 26.) / (138. + zoom)) as usize).max(1),
+            tile_height: 132. + zoom,
             narrow: width < 600.,
             rail,
             sidebar,
-            date: available >= 580.,
-            kind: available >= 960.,
+            date: available >= minimum,
+            kind: available >= minimum + widths.kind,
             search: width >= 1000.,
         }
     }
 }
 pub const ROW_HEIGHTS: [f32; 3] = [30., 24., 38.];
-pub const DATE: f32 = 160.;
-pub const KIND: f32 = 140.;
-pub const SIZE: f32 = 100.;
 pub const LABEL: f32 = 13.;
 pub const META: f32 = 12.;
 
@@ -140,9 +142,11 @@ impl Palette {
         if opaque {
             return rgb(self.surface).into();
         }
-        linear_gradient(162.,
+        linear_gradient(
+            162.,
             linear_color_stop(rgb(self.selected).alpha(0.84), 0.),
-            linear_color_stop(rgb(self.surface).alpha(0.58), 0.65))
+            linear_color_stop(rgb(self.surface).alpha(0.58), 0.65),
+        )
     }
 }
 
@@ -150,19 +154,25 @@ pub fn appear(element: Div, id: &'static str, ms: u64, reduced: bool) -> AnyElem
     if reduced {
         return element.into_any_element();
     }
-    let animation = Animation::new(std::time::Duration::from_millis(ms))
-        .with_easing(|t| 1. - (1. - t).powi(3));
-    element.with_animation(id, animation, |panel, t| panel.opacity(t)).into_any_element()
+    let animation =
+        Animation::new(std::time::Duration::from_millis(ms)).with_easing(|t| 1. - (1. - t).powi(3));
+    element
+        .with_animation(id, animation, |panel, t| panel.opacity(t))
+        .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Layout;
     #[test]
     fn grid_reserves_space_for_sidebar_and_details() {
-        assert_eq!(Layout::new(320., false, false).grid_columns, 1);
-        assert_eq!(Layout::new(1060., false, false).grid_columns, 5);
-        assert_eq!(Layout::new(1060., false, true).grid_columns, 3);
-        assert_eq!(Layout::new(1060., true, false).grid_columns, 7);
+        let mut prefs = crate::preferences::Preferences::default();
+        assert_eq!(Layout::new(320., &prefs, false).grid_columns, 1);
+        assert_eq!(Layout::new(1060., &prefs, false).grid_columns, 5);
+        assert_eq!(Layout::new(1060., &prefs, true).grid_columns, 3);
+        prefs.collapsed = true;
+        assert_eq!(Layout::new(1060., &prefs, false).grid_columns, 7);
+        prefs.zoom = 4;
+        assert_eq!(Layout::new(1060., &prefs, false).grid_columns, 4);
     }
 }

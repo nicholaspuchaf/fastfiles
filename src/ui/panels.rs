@@ -12,16 +12,22 @@ impl Explorer {
         let page = &self.pages[self.active];
         let mut items = Vec::new();
         if let Some(path) = &page.selected {
-            items.push((
-                "Abrir",
-                icon!("external-link"),
-                Action::Activate(path.clone()),
-            ));
+            if page.selection.len() == 1 {
+                items.push((
+                    "Abrir",
+                    icon!("external-link"),
+                    Action::Activate(path.clone()),
+                ));
+                items.push(("Prévia", icon!("eye"), Action::Preview));
+                if !self.busy {
+                    items.push(("Renomear", icon!("pencil"), Action::Rename));
+                }
+            }
             if !self.busy {
                 items.extend([
                     ("Recortar", icon!("scissors"), Action::Cut),
                     ("Copiar", icon!("copy"), Action::Copy),
-                    ("Renomear", icon!("pencil"), Action::Rename),
+                    ("Duplicar", icon!("layers"), Action::Duplicate),
                     ("Enviar à lixeira", icon!("trash-2"), Action::Trash),
                 ]);
             }
@@ -29,12 +35,43 @@ impl Explorer {
             items.push(("Atualizar", icon!("refresh-cw"), Action::Refresh));
             if !self.busy {
                 items.push(("Nova pasta", icon!("circle-plus"), Action::Create));
-                if self.clipboard.is_some() {
-                    items.push(("Colar", icon!("clipboard-paste"), Action::Paste));
-                }
+                items.push(("Novo arquivo", icon!("file"), Action::NewFile));
+                items.push(("Colar", icon!("clipboard-paste"), Action::Paste));
             }
         }
-        items.push(("Copiar caminho", icon!("link"), Action::CopyPath));
+        if page.selection.len() <= 1 {
+            let folder = page.selected.as_ref().map_or(Some(&page.tab.path), |path| {
+                page.tab
+                    .listing
+                    .entries
+                    .iter()
+                    .find(|entry| entry.is_dir && entry.path == *path)
+                    .map(|entry| &entry.path)
+            });
+            if let Some(folder) = folder {
+                let label = if self.prefs.favorites.contains(folder) {
+                    "Desafixar dos favoritos"
+                } else {
+                    "Fixar nos favoritos"
+                };
+                items.push((label, icon!("folder"), Action::Favorite(folder.clone())));
+            }
+        }
+        if page.selection.is_empty() {
+            items.push(("Abrir no terminal", icon!("monitor"), Action::Terminal));
+            let label = if page.hidden {
+                "Ocultar itens ocultos"
+            } else {
+                "Mostrar itens ocultos"
+            };
+            items.push((label, icon!("eye"), Action::Hidden));
+        }
+        let label = if page.selection.len() > 1 {
+            "Copiar caminhos"
+        } else {
+            "Copiar caminho"
+        };
+        items.push((label, icon!("link"), Action::CopyPath));
         items.push(("Propriedades", icon!("info"), Action::Properties));
         self.menu = Some(Menu {
             position,
@@ -97,9 +134,48 @@ impl Explorer {
             anchored()
                 .position(menu.position)
                 .snap_to_window_with_margin(px(6.))
-                .child(panel),
+                .child(appear(
+                    div().child(panel),
+                    "menu-open",
+                    130,
+                    self.prefs.reduce_motion,
+                )),
         )
         .with_priority(1)
+    }
+
+    pub(super) fn preview_overlay(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let c = self.style;
+        let panel = div()
+            .relative()
+            .w(relative(0.86))
+            .h(relative(0.84))
+            .max_w(px(1060.))
+            .max_h(px(820.))
+            .rounded_xl()
+            .overflow_hidden()
+            .border_1()
+            .border_color(rgb(c.border))
+            .shadow_lg()
+            .occlude()
+            .child(self.preview_panel(cx))
+            .child(
+                self.tool("Fechar prévia · Esc", icon!("x"), Action::Preview, true, cx)
+                    .absolute()
+                    .right_2()
+                    .top_2()
+                    .bg(rgb(c.surface)),
+            );
+        let overlay = div()
+            .absolute()
+            .inset_0()
+            .occlude()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgba(0x00000099))
+            .child(panel);
+        appear(overlay, "preview-open", 200, self.prefs.reduce_motion)
     }
 
     pub(super) fn details_panel(&self, cx: &mut Context<Self>) -> Div {
@@ -164,6 +240,41 @@ impl Explorer {
             }
         } else {
             values.push(("Itens", page.tab.listing.entries.len().to_string()));
+        }
+        if folder {
+            let job = self.folder_size.as_ref().filter(|job| job.path == *path);
+            let label = match job {
+                Some(job) => match &job.result {
+                    Some(size) => {
+                        let mut text = file_size(size.bytes);
+                        if size.errors > 0 {
+                            text.push_str(" (parcial)");
+                        }
+                        values.push(("Tamanho", text));
+                        "Recalcular tamanho"
+                    }
+                    None => "Cancelar cálculo",
+                },
+                None => "Calcular tamanho",
+            };
+            let folder = path.clone();
+            body =
+                body.child(
+                    div()
+                        .id("folder-size")
+                        .flex()
+                        .justify_center()
+                        .mb_3()
+                        .py_1()
+                        .rounded_md()
+                        .cursor_pointer()
+                        .bg(rgb(c.selected))
+                        .hover(move |button| button.bg(rgb(c.hover)))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            app.toggle_folder_size(folder.clone(), cx)
+                        }))
+                        .child(label),
+                );
         }
         values.push(("Caminho", path.display().to_string()));
         for (key, value) in values {

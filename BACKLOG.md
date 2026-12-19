@@ -11,6 +11,16 @@ Este checklist complementa a [especificação visual e funcional](ESPECIFICACAO.
 | P2 | Produtividade | Trabalhar com painéis, prévias, arquivos compactados e comandos avançados |
 | P3 | Integrações e experimentos | Validar cada plataforma e manter experimentos opcionais |
 
+## Registro das etapas 1 e 5 em 19/12/2026
+
+Versão local baseada em `d02e154`, com alterações ainda sem commit. CachyOS, Wayland com Hyprland, Ryzen 7 7800X3D e armazenamento temporário em RAM. As caixas marcadas registram entregas verificadas. As caixas abertas incluem testes manuais pendentes mesmo quando já existe implementação.
+
+- [x] **Automatizar a verificação local** com [tools/check.sh](tools/check.sh). Passaram 28 testes Rust, três testes Python, formatação e Clippy. O script executa a matriz de leitura em release. Use `--ui` para incluir a janela real.
+- [x] **Registrar uma referência de desempenho** com [amostras brutas](docs/performance/etapas-1-5.json). Em 11 rodadas após aquecimento, medianas de 10,65 ms para 10 mil entradas, 56,15 ms para 50 mil e 129,05 ms para 100 mil. A comparação entre duas rodadas posteriores sem janela passou com tolerância de 25% (128,92 e 127,96 ms para 100 mil).
+- [x] **Medir a janela real** com 10 mil itens em 945 × 1025. Primeiro callback aos 90,31 ms. Primeiro callback com itens aos 110,04 ms. Na rolagem, mediana de 16,66 ms, P95 de 17,38 ms e máximo de 17,94 ms. No filtro, P95 de 0,265 ms para processar a tecla e 17,36 ms até o próximo quadro. Em repouso, CPU de 0,085% de um núcleo e RSS de 99,10 MiB.
+- [ ] **Investigar as metas de fluidez**. A primeira rodada exploratória registrou uma pausa de 983 ms. Repetir com taxas de atualização e foco controlados. As metas de 120 quadros/s, 16 ms até o próximo quadro do filtro e 50 ms para os primeiros itens desde a abertura seguem em aberto. O primeiro lote do leitor mede outro intervalo.
+- [ ] **Validar no desktop** a troca de arquivos com outro gerenciador, a conexão e remoção de USB físico e o terminal configurado. Conferir os casos abaixo. A comparação com o Windows Explorer continua dependendo de medições pareadas.
+
 ## P0 · Navegação e interface
 
 - [ ] **Validar a abertura** pela pasta pessoal e por argumento absoluto ou relativo. Abrir um caminho com espaços e acentos e conferir a pasta exibida.
@@ -23,10 +33,10 @@ Este checklist complementa a [especificação visual e funcional](ESPECIFICACAO.
 - [ ] **Validar a leitura concorrente**. Abrir uma pasta grande, trocar de pasta e fechar a aba durante a leitura. Conferir que nenhum lote antigo reaparece.
 - [ ] **Validar F5** após criar, remover e renomear arquivos externamente. Impedir ações sobre uma seleção que deixou de existir.
 - [ ] **Validar o filtro local** com Ctrl+F, maiúsculas, acentos, zero resultados e limpeza. Abrir uma linha filtrada e conferir o arquivo real.
-- [ ] **Completar o isolamento do filtro por aba**. Manter buscas diferentes em duas abas e restaurá-las ao alternar. Hoje o filtro é compartilhado.
+- [x] **Isolar o filtro por aba**. O teste GPUI `filter_and_hidden_state_are_per_tab` alterna entre consultas diferentes e verifica os resultados ao voltar.
 - [ ] **Validar a lista em detalhes**. Conferir pastas primeiro, nome, extensão, data local, tamanho em unidades legíveis e alinhamento dos cabeçalhos durante a rolagem.
 - [ ] **Validar estados visuais** de carregamento, pasta vazia, filtro sem resultado e erro de leitura. Conferir a contagem parcial e final.
-- [ ] **Completar a abertura de arquivos** por Enter e duplo clique. Testar aplicativo associado ausente e falha de xdg-open com mensagem visível na janela.
+- [ ] **Validar a abertura por Enter e duplo clique** com aplicativo associado ausente e falha do xdg-open. O lançador agora informa erros de processo na janela.
 - [ ] **Validar nomes especiais** em Linux. Criar nomes com emoji, hífen inicial, espaços, caracteres combinados e bytes inválidos em UTF-8. Confirmar que a ação usa o caminho original mesmo quando dois nomes parecem iguais.
 
 ## P0 · Operações e integridade dos dados
@@ -49,10 +59,10 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 ## P0 · Desempenho e regressões visuais
 
 - [ ] **Validar o cronômetro do rodapé**. Repetir leitura com F5, voltar, alternar abas e abrir pasta vazia. Verificar reinício e ausência de tempos herdados.
-- [ ] **Validar o benchmark de leitura** com 0, 100, 10 mil e 50 mil entradas. Conferir o CSV, a rodada de aquecimento, as 11 medições e a mediana. Uma leitura com erro deve falhar explicitamente.
-- [ ] **Medir abertura do aplicativo** até a primeira janela utilizável, distinguindo primeira execução e reaberturas. Registrar também o tempo até a primeira linha visível.
-- [ ] **Medir fluidez** durante rolagem, filtro e navegação com carregamento ativo. Registrar mediana e percentil 95 do tempo por quadro, além da maior pausa.
-- [ ] **Medir recursos** em repouso, durante leitura e após fechar dez abas grandes. Registrar CPU, memória residente e GPU. Repetir o ciclo para identificar crescimento contínuo.
+- [x] **Validar o benchmark de leitura** com 0, 100, 10 mil, 50 mil e 100 mil entradas. [Testes de integração](tests/benchmark.rs) conferem o CSV, o aquecimento, as 11 medições, a mediana e a falha explícita em caminho inexistente.
+- [ ] **Comparar primeira abertura e reaberturas**. O cenário automatizado já registra abertura e primeiros itens por execução. Repetir com cache frio e quente em disco físico.
+- [ ] **Estender a medição de fluidez** à navegação durante o carregamento e à grade com miniaturas. O modo `--ui` já coleta mediana, P95 e máximo de 120 deslocamentos e 24 teclas de filtro.
+- [ ] **Estender as medições de recursos** a GPU, leitura ativa e ciclos de abrir e fechar dez abas grandes. CPU e RSS em repouso já constam no relatório.
 - [ ] **Validar capturas GPUI** em 1060×680, 1280×720, 1920×1080, 2560×1440 e 3840×2160. Conferir dimensões reais, alinhamento, contraste, truncamento e botões acessíveis.
 - [ ] **Implementar cenários visuais repetíveis** com dados fixos para pasta vazia, nomes longos, seleção, erro, confirmação e muitas abas. Fixar fontes, escala, datas e tempos dinâmicos ao comparar PNGs.
 - [ ] **Validar a sessão real** em Wayland com escala de 100%, 125% e 200%. Redimensionar a janela e mover entre monitores. Conferir foco, teclado, mouse e área de transferência.
@@ -69,44 +79,53 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 
 ### Seleção, navegação e organização
 
-- [ ] **Implementar seleção múltipla** com Ctrl+clique, Shift+clique, Ctrl+A e Escape. Conferir contagem e tamanho total após filtrar e reordenar.
-- [ ] **Implementar navegação pelo teclado** com setas, Page Up/Down, Home, End e busca por digitação. Manter a seleção visível ao sair da área renderizada.
-- [ ] **Implementar menu de contexto** para item, seleção e espaço vazio. Testar clique direito sobre item fora da seleção e abertura perto das bordas.
-- [ ] **Implementar arrastar e soltar** entre pastas, abas e aplicativos. Indicar se vai copiar ou mover. Testar Escape, destino inválido e modificadores.
-- [ ] **Integrar a área de transferência do sistema**. Copiar entre Rustfiles e outro gerenciador nos dois sentidos. Testar vários caminhos com espaços, acentos e quebras de linha.
-- [ ] **Implementar ordenação por coluna** com direção reversível e ordem natural. Conferir arquivo2 antes de arquivo10, empates e valores indisponíveis.
-- [ ] **Implementar colunas ajustáveis** com redimensionamento, ocultação e restauração. Conferir alinhamento após reiniciar o aplicativo.
-- [ ] **Implementar Ctrl+H** para ocultos. Alternar durante a busca e conferir contagem e seleção.
-- [ ] **Implementar favoritos** com fixação, reordenação, remoção e persistência. Remover o atalho sem alterar a pasta de origem.
-- [ ] **Implementar monitoramento da pasta**. Criar e remover arquivos externamente em rajadas. Atualizar apenas as abas afetadas e preservar rolagem.
-- [ ] **Implementar propriedades e cálculo de tamanho** sob demanda. Cancelar uma varredura profunda e testar links circulares, arquivos inacessíveis e contagem parcial.
-- [ ] **Implementar Abrir com, Copiar caminho e Abrir terminal aqui**. Conferir caminhos com aspas e caracteres especiais.
-- [ ] **Implementar visualizações em lista e grade** com zoom e miniaturas sob demanda. Alternar mantendo seleção e posição aproximada.
+- [x] **Selecionar vários itens** por Ctrl+clique, Shift+clique, Ctrl+A e Escape. O rodapé soma os arquivos selecionados. Testes de intervalos, filtro e itens ocultos em `selection.rs` e `screenshot.rs`.
+- [x] **Selecionar por retângulo** a partir da área vazia ou borda da lista. O teste GPUI em `ui/gestures.rs` verifica lista, grade e total em bytes.
+- [ ] **Completar navegação pelo teclado** com Page Up/Down e busca por digitação. Setas, Home e End já funcionam.
+- [ ] **Validar o menu de contexto** para item, seleção e espaço vazio. Testar clique direito fora da seleção e abertura perto das bordas.
+- [ ] **Estender arraste a aplicativos externos**. O arraste interno já aceita pastas, abas, caminho e lateral. Testes GPUI confirmam cópia e movimento com Shift para pastas. Validar Escape e alvos inválidos.
+- [x] **Codificar listas locais para a área de transferência Wayland**. `clipboard::tests::file_uris_round_trip` cobre espaços, acentos, quebras de linha, bytes inválidos e rejeição de URIs remotas.
+- [ ] **Validar cópias nos dois sentidos** com outro gerenciador e wl-clipboard. Recortes vindos de fora são recusados. Testar também a alternativa interna sem wl-copy.
+- [x] **Ordenar por nome, tamanho, tipo e data**, com direção reversível e pastas primeiro. `order.rs` testa números longos, zeros à esquerda e ordem natural.
+- [ ] **Validar a ordem** de metadados indisponíveis e empates de nomes com diferença apenas entre maiúsculas e minúsculas.
+- [x] **Redimensionar colunas** arrastando a borda esquerda. Testes GPUI e de preferências verificam ajuste e persistência.
+- [ ] **Adicionar ocultação manual e restauração das colunas**. Hoje o layout esconde colunas conforme o espaço disponível.
+- [x] **Alternar ocultos com Ctrl+H** na aba ativa, inclusive durante o filtro. Teste GPUI verifica contagem e remoção da seleção que ficou invisível.
+- [x] **Persistir favoritos** em ordem no arquivo de preferências. Teste de gravação e leitura em `preferences.rs`.
+- [ ] **Validar os botões de favoritos** de fixar, subir e remover após reiniciar. Confirmar que a pasta permanece intacta. Caminhos sem UTF-8 ainda não podem ser salvos.
+- [x] **Monitorar pastas por inotify**. Testes em `watch.rs` verificam eventos agrupados, remoção de observadores e preservação da seleção existente.
+- [ ] **Validar rolagem e abas** durante alterações externas contínuas, com dois caminhos apontando para o mesmo diretório.
+- [x] **Calcular tamanho de pasta sob demanda** com cancelamento. Teste em `folder_size.rs` verifica link circular e cancelamento.
+- [ ] **Validar contagem parcial** com pastas inacessíveis e árvores profundas.
+- [ ] **Implementar Abrir com** e validar Copiar caminho e Abrir no terminal (F4) com aspas e caracteres especiais.
+- [x] **Alternar lista e grade**, com zoom por Ctrl+roda e miniaturas sob demanda. Os testes GPUI verificam zoom e seleção ao trocar de modo.
+- [ ] **Validar posição aproximada** ao mudar de modo sem seleção e em monitores com escalas diferentes.
 
 ### Operações recuperáveis
 
-- [ ] **Implementar lotes** com resultado por item. Interromper uma transferência após algumas cópias e conferir o resumo de sucessos, falhas e itens ignorados.
+- [ ] **Completar o relatório por item nos lotes**. Já há contagem de sucessos e falhas e retomada do recorte parcial. Mostrar todos os erros, ignorados e interrupções.
 - [ ] **Implementar progresso e cancelamento** com bytes, itens e ação atual. Cancelar no meio de um arquivo grande e repetir a operação.
 - [ ] **Implementar resolução de conflitos** com ignorar, manter ambos e substituir mediante confirmação. Testar decisões individuais e aplicação ao lote.
 - [ ] **Implementar movimentação entre discos**. Concluir e verificar a cópia antes de remover a origem. Desconectar o destino e simular falha ao remover a origem.
 - [ ] **Implementar histórico e Ctrl+Z** para renomear, copiar, mover, enviar à lixeira e reunir subpastas. Registrar apenas alterações concluídas. Detectar arquivos modificados desde a operação.
 - [ ] **Implementar a visão da lixeira** com origem, data, restauração e esvaziamento confirmado. Testar pasta original ausente e colisão ao restaurar.
-- [ ] **Implementar criação de arquivo vazio e duplicação**. Gerar nomes livres e testar colisões em sequência.
+- [x] **Criar arquivo vazio e duplicar** com Ctrl+N e Ctrl+D. O teste em `operations.rs` cobre colisão, extensão, numeração e preservação do conteúdo. O GPUI em `watch.rs` confirma a criação e a duplicação por teclado sem limpar a seleção de outra aba.
 
 ### Busca, preferências e acessibilidade
 
 - [ ] **Implementar busca recursiva cancelável** por nome, extensão, tamanho e data. Trocar a consulta durante a execução e descartar resultados antigos.
-- [ ] **Implementar configurações persistentes** de aparência, densidade, atalhos e sessão. Testar configuração antiga, inválida e indisponível para escrita.
+- [ ] **Estender preferências persistentes** a atalhos e sessão. Já persistem tema, densidade, zoom, colunas, favoritos, efeitos e painéis. Testar arquivo indisponível para escrita.
 - [ ] **Implementar restauração de sessão** com abas, pasta ativa e rolagem. Reiniciar após remover uma pasta ou desconectar um disco.
 - [ ] **Implementar acessibilidade** com foco visível, ordem de Tab, nomes acessíveis, dicas e alto contraste. Completar uma cópia usando apenas teclado e testar com leitor de tela.
-- [ ] **Implementar detecção de volumes** com espaço livre, montagem e ejeção. Remover um dispositivo enquanto sua pasta está aberta e conferir a recuperação.
+- [x] **Detectar volumes montados** por mountinfo e sinalizar removíveis. Testes com montagens simuladas e nomes com espaços em `volumes.rs`.
+- [ ] **Completar volumes** com espaço livre, montagem e ejeção. Remover um dispositivo real enquanto a pasta estiver aberta e verificar a recuperação.
 
 ## P2 · Produtividade e recursos da referência
 
 - [ ] **Implementar abas arrastáveis e janelas independentes**. Reordenar, destacar, reunir e reabrir abas fechadas mantendo histórico e rolagem.
 - [ ] **Implementar dois painéis** com divisor ajustável e foco independente. Copiar entre painéis, inverter lados e fechar um deles durante uma leitura.
-- [ ] **Implementar prévia rápida com Espaço** para imagem, áudio, vídeo, PDF, texto, código e compactados. Alternar rapidamente entre itens, fechar com Escape e verificar liberação de memória e áudio.
-- [ ] **Implementar painel lateral de prévia** e cache limitado de miniaturas. Invalidar a prévia após alteração externa e testar arquivo corrompido ou muito grande.
+- [ ] **Estender a prévia rápida com Espaço** a áudio, vídeo, PDF e compactados. Já há imagens estáticas e texto UTF-8, incluindo código.
+- [ ] **Implementar painel lateral de prévia**. Já existe cache limitado de imagens. Validar invalidação após alteração externa e arquivos corrompidos ou muito grandes.
 - [ ] **Implementar navegação em ZIP, 7z, RAR, tar, tar.zst e ISO**. Documentar leitura, extração, edição e senha por formato. Testar arquivo criptografado, senha incorreta e formato somente leitura.
 - [ ] **Implementar extração segura**. Testar caminhos absolutos, segmentos ascendentes, links externos e expansão excessiva. Garantir que nenhum arquivo saia do destino escolhido.
 - [ ] **Implementar criação e edição de compactados** nos formatos compatíveis. Reabrir e verificar o conteúdo. Interromper a gravação e conferir o original.
@@ -136,9 +155,8 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 - [ ] Atualizar README, atalhos, limitações e resultados de desempenho conforme a entrega.
 
 ~~~sh
-cargo fmt --check
-cargo clippy --release --all-targets --features screenshot -- -D warnings
-cargo test --release -- --include-ignored
-cargo build --release
+bash tools/check.sh --ui
 cargo run --release --features screenshot -- --screenshot 1280x720 .
 ~~~
+
+Sem sessão gráfica, omita `--ui`. Para comparar execuções, consulte o [guia de desempenho](README.md#testes-automatizados-e-desempenho).

@@ -30,12 +30,24 @@ enum Update {
 
 struct Request {
     path: PathBuf,
+    recursive: bool,
+    hidden: bool,
     lifetime: Weak<()>,
     reply: Sender<Update>,
 }
 
 impl Listing {
     pub fn load(&mut self, path: PathBuf) {
+        self.start(path, false, true);
+    }
+
+    /// O filtro pode mudar enquanto a árvore chega. Uma nova leitura ou
+    /// o fechamento da aba invalida a tarefa anterior pelo próprio canal.
+    pub fn search(&mut self, path: PathBuf, hidden: bool) {
+        self.start(path, true, hidden);
+    }
+
+    fn start(&mut self, path: PathBuf, recursive: bool, hidden: bool) {
         // Cada leitura tem seu próprio canal para descartar respostas antigas.
         let (reply, responses) = mpsc::channel();
         *self = Self {
@@ -45,10 +57,12 @@ impl Listing {
         };
         let request = Request {
             path,
+            recursive,
+            hidden,
             lifetime: Arc::downgrade(&self.lifetime),
             reply,
         };
-        if workers().send(request).is_err() {
+        if workers(recursive).send(request).is_err() {
             self.finish(Some("Não foi possível iniciar a leitura.".into()));
         }
     }
@@ -86,9 +100,12 @@ impl Listing {
     }
 }
 
-fn workers() -> &'static Sender<Request> {
+fn workers(recursive: bool) -> &'static Sender<Request> {
     static QUEUE: OnceLock<Sender<Request>> = OnceLock::new();
-    QUEUE.get_or_init(|| {
+    static SEARCH: OnceLock<Sender<Request>> = OnceLock::new();
+    // Uma busca grande não ocupa as duas vagas dedicadas à navegação.
+    let queue = if recursive { &SEARCH } else { &QUEUE };
+    queue.get_or_init(|| {
         let (sender, receiver) = mpsc::channel::<Request>();
         let receiver = Arc::new(Mutex::new(receiver));
         for _ in 0..2 {
@@ -113,52 +130,62 @@ impl Request {
     }
 
     fn read(self) {
-        if self.cancelled() {
-            return;
-        }
-        let directory = match fs::read_dir(&self.path) {
-            Ok(directory) => directory,
-            Err(error) => {
-                let _ = self
-                    .reply
-                    .send(Update::Finished(vec![], Some(error.to_string())));
-                return;
-            }
-        };
         let mut entries = Vec::new();
         let mut first_error = None;
         let mut sent = 0;
-        for item in directory {
+        let mut folders = vec![self.path.clone()];
+        while let Some(folder) = folders.pop() {
             if self.cancelled() {
                 return;
             }
-            let item = match item {
-                Ok(item) => item,
+            let directory = match fs::read_dir(&folder) {
+                Ok(directory) => directory,
                 Err(error) => {
-                    first_error.get_or_insert_with(|| error.to_string());
+                    first_error.get_or_insert_with(|| format!("{} · {error}", folder.display()));
                     continue;
                 }
             };
-            let path = item.path();
-            let metadata = fs::metadata(&path).or_else(|_| item.metadata()).ok();
-            entries.push(Entry {
-                name: item.file_name().to_string_lossy().into_owned(),
-                path,
-                is_dir: metadata.as_ref().is_some_and(fs::Metadata::is_dir),
-                size: metadata.as_ref().map_or(0, fs::Metadata::len),
-                modified: metadata.and_then(|info| info.modified().ok()),
-            });
-            // Exibir a primeira tela cedo e depois reduzir o número de atualizações.
-            let batch_size = if sent == 0 { 64 } else { 1024 };
-            if entries.len() - sent >= batch_size {
-                let batch = entries[sent..].to_vec();
-                if self.reply.send(Update::Batch(batch)).is_err() {
+            for item in directory {
+                if self.cancelled() {
                     return;
                 }
-                sent = entries.len();
+                let item = match item {
+                    Ok(item) => item,
+                    Err(error) => {
+                        first_error.get_or_insert_with(|| error.to_string());
+                        continue;
+                    }
+                };
+                if !self.hidden && item.file_name().as_encoded_bytes().starts_with(b".") {
+                    continue;
+                }
+                let path = item.path();
+                if self.recursive && item.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    folders.push(path.clone());
+                }
+                let metadata = fs::metadata(&path).or_else(|_| item.metadata()).ok();
+                entries.push(Entry {
+                    name: item.file_name().to_string_lossy().into_owned(),
+                    path,
+                    is_dir: metadata.as_ref().is_some_and(fs::Metadata::is_dir),
+                    size: metadata.as_ref().map_or(0, fs::Metadata::len),
+                    modified: metadata.and_then(|info| info.modified().ok()),
+                });
+                // Exibir a primeira tela cedo e depois reduzir o número de atualizações.
+                let batch_size = if sent == 0 { 64 } else { 1024 };
+                if entries.len() - sent >= batch_size {
+                    let batch = entries[sent..].to_vec();
+                    if self.reply.send(Update::Batch(batch)).is_err() {
+                        return;
+                    }
+                    sent = entries.len();
+                }
             }
         }
-        entries.sort_by_cached_key(|entry| (!entry.is_dir, entry.name.to_lowercase()));
+        if self.cancelled() {
+            return;
+        }
+        crate::order::sort_entries(&mut entries);
         let _ = self.reply.send(Update::Finished(entries, first_error));
     }
 }

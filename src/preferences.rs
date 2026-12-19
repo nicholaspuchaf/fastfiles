@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub theme: Theme,
@@ -15,6 +15,35 @@ pub struct Preferences {
     pub grid: bool,
     pub opaque: bool,
     pub reduce_motion: bool,
+    pub favorites: Vec<PathBuf>,
+    pub zoom: i8,
+    pub widths: ColumnWidths,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
+#[serde(default)]
+pub struct ColumnWidths {
+    pub date: f32,
+    pub kind: f32,
+    pub size: f32,
+}
+
+impl Default for ColumnWidths {
+    fn default() -> Self {
+        Self {
+            date: 160.,
+            kind: 140.,
+            size: 100.,
+        }
+    }
+}
+
+impl ColumnWidths {
+    pub fn clamp(&mut self) {
+        self.date = self.date.clamp(95., 300.);
+        self.kind = self.kind.clamp(70., 260.);
+        self.size = self.size.clamp(72., 210.);
+    }
 }
 
 fn path() -> Option<PathBuf> {
@@ -34,6 +63,8 @@ impl Preferences {
         if prefs.density >= ROW_HEIGHTS.len() {
             prefs.density = 0;
         }
+        prefs.zoom = prefs.zoom.clamp(-2, 4);
+        prefs.widths.clamp();
         prefs
     }
 
@@ -78,12 +109,27 @@ mod tests {
             grid: true,
             opaque: true,
             reduce_motion: true,
+            favorites: vec!["/tmp/projetos".into(), "/tmp/viagens".into()],
+            zoom: 2,
+            widths: ColumnWidths {
+                size: 150.,
+                ..Default::default()
+            },
         }
         .save(&file)
         .unwrap();
         let read = Preferences::read(&file);
         assert!(read.theme == Theme::Dark && read.collapsed && read.details);
         assert_eq!(read.density, 2);
+        assert_eq!(
+            read.favorites,
+            [
+                PathBuf::from("/tmp/projetos"),
+                PathBuf::from("/tmp/viagens")
+            ]
+        );
+        assert_eq!(read.zoom, 2);
+        assert_eq!(read.widths.size, 150.);
         assert!(read.grid && read.opaque && read.reduce_motion);
     }
 
@@ -97,5 +143,7 @@ mod tests {
         let read = Preferences::read(&file);
         assert!(read.details);
         assert_eq!(read.density, 0);
+        assert_eq!(read.widths, ColumnWidths::default());
+        assert!(read.favorites.is_empty());
     }
 }

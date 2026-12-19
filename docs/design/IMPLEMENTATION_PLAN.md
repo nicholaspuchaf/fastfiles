@@ -27,3 +27,11 @@ Ainda pendentes os demais tamanhos, DPI real, menus avançados, persistência, m
 ## Segunda revisão
 
 A biblioteca de ícones orientou as máscaras vetoriais em camadas e as etiquetas de formatos. O menu de contexto reutiliza comandos da janela e o painel exibe metadados já carregados. Abaixo de 1000 px, o painel sobrepõe a lista. O tema, a densidade e a visibilidade dos painéis agora persistem. O gradiente compartilhado continua opaco. Prévia do conteúdo, seleção múltipla, submenus e efeitos ópticos continuam pendentes.
+
+## Terceira revisão
+
+A grade virtualiza linhas de 132 px e reserva uma área de até 118 × 84 px para cada miniatura. A tabela continua usando os ícones de formato. Lista e grade compartilham seleção por caminho e arraste interno. A prévia lê imagens e texto em tarefas separadas das duas tarefas de miniaturas. O painel de detalhes continua exibindo os metadados do item em foco.
+
+O material usa transparência nativa solicitada ao GPUI, uma máscara vetorial de reflexo e gradientes. O modo opaco dispensa o desfoque. As transições de abertura duram entre 130 e 200 ms e podem ser desligadas. As capturas virtuais usam o quadro final. Conferimos a grade escura em 1080 × 620, a prévia clara em 760 × 480 e a lista opaca com o menu em 600 × 440.
+
+Ainda falta validar o desfoque em um compositor real e medir o custo de cada efeito. Refração por shader, reflexos que seguem o cursor, arraste entre aplicativos, zoom e prévias de PDF, áudio e vídeo permanecem pendentes.

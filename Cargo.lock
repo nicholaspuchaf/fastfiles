@@ -4663,16 +4663,20 @@ dependencies = [
 name = "rustfiles"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
  "chrono",
  "directories",
  "gpui",
  "gpui_platform",
  "gpui_renderer_wgpu",
  "image",
+ "percent-encoding",
  "rustix",
  "serde",
  "serde_json",
+ "shlex",
  "tempfile",
+ "url",
 ]
 
 [[package]]

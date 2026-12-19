@@ -15,20 +15,77 @@ Para abrir uma pasta específica, use `cargo run --release -- /tmp`.
 
 ## Navegação
 
-Use Ctrl+T e Ctrl+W para gerenciar abas, Ctrl+L para editar o caminho, Ctrl+F para filtrar a lista e F5 para atualizar. Alt+← e Alt+→ percorrem o histórico. Alt+↑ sobe um nível. O filtro é compartilhado pelas abas. Duplo clique ou Enter abre o item selecionado. Os campos permitem digitar, apagar no fim e colar com Ctrl+V.
+Use Ctrl+T e Ctrl+W para gerenciar abas, Ctrl+L para editar o caminho, Ctrl+F para filtrar a lista e F5 para atualizar. Alt+← e Alt+→ percorrem o histórico. Alt+↑ sobe um nível. Cada aba tem filtro, ordenação e visibilidade de ocultos próprios. Navegar para outra pasta limpa o filtro daquela aba. Duplo clique ou Enter abre o item selecionado. Os campos permitem digitar, apagar no fim e colar com Ctrl+V.
+
+## Grade, seleção e prévia
+
+| Ação | Como usar |
+| --- | --- |
+| Alternar visualização | Ctrl+1 para lista e Ctrl+2 para grade. Cada aba mantém a sua visualização. |
+| Selecionar vários itens | Ctrl+clique alterna um item. Shift+clique e Shift+setas selecionam um intervalo. Ctrl+A seleciona os itens visíveis pelo filtro. |
+| Limpar seleção | Esc ou clique na área vazia. |
+| Ver um arquivo | Selecione um item e pressione Espaço. Use ← e → para trocar de arquivo e Esc ou Espaço para fechar. |
+| Copiar por arraste | Solte sobre uma pasta, atalho da lateral, aba ou segmento do caminho dentro do Rustfiles. |
+| Mover por arraste | Segure Shift ao soltar. A movimentação exige que origem e destino estejam no mesmo sistema de arquivos. |
+
+A grade carrega miniaturas de PNG, JPEG, WebP e GIF em segundo plano. A prévia mostra imagens estáticas ou os primeiros 8 KiB de texto UTF-8, incluindo código. Imagens acima de 16 MiB, dimensões acima de 8192 px por lado, links simbólicos e formatos incompatíveis podem ficar sem prévia. Os limites de memória do decodificador também podem impedir a leitura. O cache em memória guarda até 256 miniaturas e três prévias. O Rustfiles acompanha mudanças por inotify em ciclos de cerca de 220 ms. F5 continua disponível para sistemas de arquivos sem notificações.
+
+Em Configurações, o ícone de camadas alterna Liquid Glass e o de brilhos alterna as animações. O efeito combina reflexos vetoriais, gradientes e transparência. O desfoque depende do compositor. O modo opaco desativa os reflexos e a transparência.
+
+## Organização e atalhos
+
+| Ação | Como usar |
+| --- | --- |
+| Mostrar ou esconder itens que começam por ponto | Ctrl+H, inclusive durante o filtro local |
+| Ordenar | Clique em Nome, Data, Tipo ou Tamanho. Outro clique inverte a direção. Pastas ficam primeiro e arquivo2 vem antes de arquivo10. |
+| Ajustar colunas | Arraste a divisória à esquerda de uma coluna. Nome usa o espaço restante. |
+| Ampliar ou reduzir ícones | Ctrl+roda do mouse sobre a grade |
+| Selecionar por área | Arraste a partir de espaço vazio ou dos 10 px laterais da lista. Ctrl mantém os itens já selecionados. |
+| Favoritos | Use + na lateral para fixar a pasta atual ou o menu de uma pasta. A seta sobe um favorito e × remove o atalho. Os caminhos salvos precisam ser UTF-8. |
+| Abrir terminal na pasta | F4 ou menu de contexto da área vazia. A variável TERMINAL aceita o nome ou caminho do executável, sem argumentos. |
+| Criar arquivo vazio | Ctrl+N e Enter para confirmar |
+| Duplicar seleção | Ctrl+D cria cópias numeradas na mesma pasta, preservando a extensão |
+| Calcular tamanho | Alt+Enter em uma pasta e **Calcular tamanho**. Clique em cancelar ou troque de item para interromper. |
+
+O rodapé soma os arquivos selecionados sem percorrer o conteúdo das pastas. O cálculo manual soma os tamanhos lógicos dos arquivos e ignora links internos. Uma leitura incompleta aparece como parcial. A lateral consulta as montagens do Linux a cada dois segundos. Conecte e monte a unidade para vê-la ali.
 
 ## Como acompanhar o código
 
 1. Em `src/navigation.rs`, cada Tab guarda caminho, histórico e uma Listing.
 2. Em `src/listing.rs`, load envia o pedido a uma fila com dois trabalhadores. Cada leitura recebe um canal próprio. Trocar de pasta descarta o canal anterior. poll recolhe os lotes e depois a lista ordenada.
 3. Em `src/main.rs`, Explorer::dispatch recebe ações dos botões e atalhos. Page associa cada aba à sua seleção e rolagem.
-4. Em `src/ui.rs`, Render monta a interface e uniform_list solicita as linhas visíveis.
+4. Em `src/ui.rs`, Render monta a interface e uniform_list solicita as linhas visíveis. `src/ui/files.rs` distribui os itens nas linhas e `src/ui/media.rs` decodifica imagens e texto.
+5. `src/selection.rs` controla intervalos e foco. `src/drag.rs` captura as origens quando o gesto começa e encaminha a transferência para `src/commands.rs`, que também atende aos atalhos.
+6. `src/order.rs` ordena e filtra os índices. `src/watch.rs` reúne eventos e troca os dados das abas afetadas quando a nova leitura termina. `src/volumes.rs` descobre montagens e `src/folder_size.rs` calcula tamanhos sob demanda.
+7. `src/ui/gestures.rs` trata zoom, redimensionamento e retângulo de seleção. `src/ui/shortcuts.rs` monta favoritos e volumes.
 
 Rode `cargo test -- --include-ignored` para incluir o teste que cria e remove 50 mil arquivos temporários.
 
 ## Operações no Linux
 
-Selecione um item e use F2 para renomear, Ctrl+C ou Ctrl+X para copiar ou recortar e Ctrl+V para colar em outra pasta do Rustfiles. Ctrl+Shift+N cria uma pasta. Delete pede confirmação para enviar à lixeira. Enter confirma, Esc cancela e Ctrl+U limpa o campo em edição. As operações usam GNU cp, gio e xdg-open. Conflitos de nome interrompem a operação. A movimentação está limitada ao mesmo sistema de arquivos.
+Selecione um item e use F2 para renomear, Ctrl+C ou Ctrl+X para copiar ou recortar e Ctrl+V para colar em outra pasta do Rustfiles. Ctrl+Shift+N cria uma pasta. Delete pede confirmação para enviar à lixeira. Enter confirma, Esc cancela e Ctrl+U limpa o campo em edição. As operações usam GNU cp, gio e xdg-open. Em lote, cada item é processado separadamente. Um conflito preserva o arquivo existente e o lote continua. O rodapé informa quantos itens falharam e o primeiro erro. A movimentação está limitada ao mesmo sistema de arquivos.
+
+No Wayland, instale o pacote `wl-clipboard` para trocar arquivos locais com outros gerenciadores. O Rustfiles publica cópias em `text/uri-list` e lê também listas GNOME. Só aceita mover com Ctrl+V se o recorte foi iniciado nesta instância. Para trazer arquivos de outro aplicativo use Copiar. Quando a publicação falha ou fora do Wayland, o Rustfiles conserva a transferência internamente. Ctrl+Shift+C copia caminhos como texto.
+
+## Testes automatizados e desempenho
+
+Execute na raiz do projeto. O primeiro comando funciona sem sessão gráfica. O segundo acrescenta uma janela real que rola uma lista, digita no filtro, mede o repouso e fecha sozinha. Não interaja com a janela durante a medição.
+
+```sh
+bash tools/check.sh
+bash tools/check.sh --ui
+```
+
+O script roda formatação, Clippy, testes Rust com GPUI, testes Python dos cálculos e o benchmark em release. O benchmark cria pastas temporárias com 0, 100, 10 mil, 50 mil e 100 mil arquivos e as remove ao terminar. Defina `TMPDIR` para escolher um disco. O relatório JSON com as amostras brutas fica em `target/performance/`. Para medir isoladamente e verificar regressões contra uma referência local, use os comandos abaixo.
+
+```sh
+python3 tools/performance.py --ui --output target/performance/base-local.json
+python3 tools/performance.py --ui --baseline target/performance/base-local.json
+```
+
+A comparação exige o mesmo modo, ambiente e dimensões da janela. Os relatórios existentes são preservados. Por padrão, o comando retorna erro em regressões acima de 25%, respeitando uma margem mínima de 1 ms ou 1 MiB e de 0,25 ponto percentual de CPU. Os máximos isolados são informativos. Ajuste a fração com `--tolerance 0.15` ou use `--strict` para também falhar por metas absolutas. Esses limites são propostas iniciais.
+
+Na janela, os tempos são medidos desde a entrada em main até o primeiro callback de quadro do GPUI e até o primeiro callback com itens disponíveis. A rolagem usa 120 deslocamentos em 10 mil arquivos. Os 24 eventos de filtro alternam o dígito 7 e Backspace. O relatório separa o tempo do manipulador de teclado do intervalo até o próximo quadro, que inclui a cadência do compositor. A CPU em repouso é medida por três segundos, em percentual de um núcleo. A memória é o RSS do processo. [Amostras da primeira rodada em Wayland](docs/performance/etapas-1-5.json).
 
 ## Medir desempenho
 
@@ -60,10 +117,20 @@ O GPUI renderiza a pasta indicada em uma janela virtual com escala 1:1. O padrã
 
 Use ↑, ↓, Home e End para selecionar uma linha, Alt+Enter para exibir propriedades e Ctrl+Shift+C para copiar o caminho. O botão de painel na barra de ações alterna Detalhes. Em janelas com menos de 1000 px, o painel se sobrepõe à lista. Clique com o botão direito em um item ou na área vazia para abrir o menu. Use as setas, Enter e Esc para percorrê-lo.
 
-O aplicativo salva tema, densidade, estado da lateral e do painel em `$XDG_CONFIG_HOME/rustfiles/preferences.json` (normalmente `~/.config/rustfiles/preferences.json`). A variável `RUSTFILES_THEME` aceita `dark` ou `light` para iniciar com um tema específico.
+O aplicativo salva tema, densidade, última visualização escolhida, efeitos, favoritos, zoom, larguras das colunas, estado da lateral e do painel em `$XDG_CONFIG_HOME/rustfiles/preferences.json` (normalmente `~/.config/rustfiles/preferences.json`). A variável `RUSTFILES_THEME` aceita `dark` ou `light` para iniciar com um tema específico.
 
 As capturas usam preferências padrão para facilitar comparações. Após a pasta, use `--select NOME`, `--details` e/ou `--menu` para preparar um cenário.
 
 ```sh
 cargo run --release --features screenshot -- --screenshot 1440x640 . --select README.md --details
 ```
+
+Para conferir a grade e o painel de prévia, use os comandos abaixo. Repita `--select` com nomes diferentes para capturar uma seleção múltipla. Use `--opaque` para desativar o efeito de vidro na captura.
+
+```sh
+cargo run --release --features screenshot -- --screenshot 1080x620 visual_guide --grid --select rustyfiles.png --select docs
+cargo run --release --features screenshot -- --screenshot 760x480 visual_guide --grid --select rustyfiles.png --preview
+cargo test --release --features screenshot -- --include-ignored
+```
+
+Com a opção `screenshot`, os testes do GPUI simulam cliques, atalhos e arraste de dois arquivos em pastas temporárias. Eles verificam separadamente a cópia padrão e a movimentação com Shift.
