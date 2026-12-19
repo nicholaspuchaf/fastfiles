@@ -1,0 +1,37 @@
+# Execute makepkg a partir de packaging/arch na árvore do projeto.
+pkgname=rustfiles
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Gerenciador de arquivos em Rust e GPUI para Wayland e X11"
+arch=('x86_64')
+url="https://github.com/nicholaspuchaf/fastfiles"
+license=('LicenseRef-Rustfiles')
+depends=('glibc' 'gcc-libs' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11' 'fontconfig' 'wayland' 'vulkan-icd-loader' 'xdg-utils')
+makedepends=('cargo' 'pkgconf' 'desktop-file-utils')
+optdepends=('wl-clipboard: área de transferência Wayland'
+            'udisks2: montar e desmontar USB'
+            'python-gobject: seletor de aplicativos, GVfs e portal'
+            'gtk3: escolha de aplicativo e autenticação'
+            'gvfs: servidores SFTP e ponte FUSE'
+            'gvfs-smb: compartilhamentos SMB'
+            'gvfs-mtp: dispositivos Android'
+            'xdg-desktop-portal: diálogos em outros aplicativos'
+            'ffmpeg: mídia' 'poppler: PDF')
+# O LTO do GCC deixa objetos C em GIMPLE que o linker do Rust não lê.
+options=('!debug' '!lto')
+build() {
+    cd "$startdir/../.."
+    desktop-file-validate packaging/linux/rustfiles.desktop
+    CARGO_TARGET_DIR="$PWD/target" cargo build --release --locked --bin rustfiles
+}
+
+package() {
+    cd "$startdir/../.."
+    install -Dm755 target/release/rustfiles "$pkgdir/usr/bin/rustfiles"
+    install -Dm644 packaging/linux/rustfiles.desktop -t "$pkgdir/usr/share/applications/"
+    install -Dm644 packaging/linux/rustfiles.portal -t "$pkgdir/usr/share/xdg-desktop-portal/portals/"
+    install -Dm644 packaging/linux/*.service -t "$pkgdir/usr/share/dbus-1/services/"
+    install -Dm644 packaging/linux/portal.py -t "$pkgdir/usr/lib/rustfiles/"
+    install -Dm644 packaging/linux/*.conf packaging/linux/*.lua docs/LINUX.md README.md changelog.md -t "$pkgdir/usr/share/doc/rustfiles/"
+    install -Dm644 assets/lucide/LICENSE "$pkgdir/usr/share/licenses/rustfiles/LICENSE-lucide"
+}

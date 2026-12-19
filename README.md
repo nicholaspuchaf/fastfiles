@@ -10,7 +10,7 @@ O Rustfiles é um explorador de arquivos para computador, desenvolvido em Rust c
 
 | Plataforma | O que funciona hoje | Limitações e cuidados |
 | --- | --- | --- |
-| Linux x64 | Interface em Wayland e X11, abertura pelo aplicativo associado via `xdg-open`, acompanhamento de pastas por `inotify`, lixeira pessoal e movimentação entre volumes. | No Sway, inicie o programa dentro da sessão gráfica. A troca de arquivos com outros gerenciadores no Wayland depende de `wl-clipboard`. |
+| Linux x64 | Interface em Wayland e X11, abertura pelo aplicativo associado via `xdg-open`, acompanhamento de pastas por `inotify`, lixeira pessoal e movimentação entre volumes. | No Sway, inicie o programa dentro da sessão gráfica. Para copiar e colar pelo teclado no Wayland, instale `wl-clipboard`. O arraste nativo é independente desse utilitário. |
 | Windows x64 | Executável com Direct3D 11, unidades na barra lateral, cópia verificada, movimentação na mesma unidade e lixeira interna com restauração. | Use cópias de teste. A área de transferência de arquivos e a lixeira são próprias do Rustfiles. A cópia recusa links e junções e não preserva todos os metadados NTFS. Consulte o [guia do Windows](docs/WINDOWS.md). |
 | macOS | Ainda sem pacote de instalação. | Faltam adaptar as integrações do sistema, compilar e testar em equipamento com macOS. |
 
@@ -31,7 +31,15 @@ O Rustfiles é um explorador de arquivos para computador, desenvolvido em Rust c
 | Compactados | [Navegar e extrair](#arquivos-compactados) em sete formatos, verificar a integridade e criar ZIPs com ou sem senha. |
 | Prévia rápida | Pressionar Espaço para ver imagens, SVG, dados EXIF, apresentações de slides, PDF paginado, vídeo, áudio, texto, código, Markdown e amostras de fontes. Consulte os [formatos, controles e leitores opcionais](#directlook). |
 | Aparência e idioma | Usar temas claro e escuro, ajustar densidade, transparência e animações, escolher português ou inglês ou acompanhar o idioma do sistema. As preferências ficam salvas. |
+| Desktop Linux | [Configurar o Linux](docs/LINUX.md) para abrir pastas no Rustfiles, usar atalhos no Sway e Hyprland, arrastar arquivos entre aplicativos, escolher **Abrir com…** e receber notificações. Há um seletor experimental para o portal de arquivos. |
+| Dispositivos e rede | Ver espaço disponível, montar e desmontar dispositivos USB via UDisks e navegar por SMB, SFTP e Android via GVfs. |
 | Comandos e integrações | Usar o menu de contexto, pesquisar ações na paleta, personalizar atalhos da paleta e abrir a pasta no terminal, no VS Code, no Zed ou no editor configurado. |
+
+### Linux, Arch e CachyOS
+
+O [guia Linux](docs/LINUX.md) explica como instalar o pacote Arch, configurar Super+E, ativar ou reverter o gerenciador padrão e usar o portal de abrir e salvar. Para testar a versão portátil, extraia o pacote Linux e execute `./rustfiles-portable`. O lançador guarda o perfil ao lado do executável.
+
+Abra **Dispositivos e rede** para consultar o espaço livre, acessar um pendrive ou selecionar um Android. Use **Ctrl+L**, **Ctrl+U** e informe `smb://servidor/pasta` ou `sftp://usuario@servidor/pasta`. A autenticação é feita pelo sistema. O aplicativo continua funcionando quando os complementos de rede estão ausentes.
 
 ### Experimente em um minuto
 
@@ -71,7 +79,7 @@ Os itens abaixo distinguem melhorias de funções existentes, recursos novos e t
 | Abas e sessão | Reunir abas destacadas, recuperar a posição de rolagem e tratar melhor pastas que desapareceram desde a última sessão. |
 | Busca, etiquetas e Git | Permitir renomear e filtrar etiquetas, acompanhar mudanças de caminho, adicionar uma coluna Git dedicada e atualizar o estado automaticamente. Ampliar a personalização de atalhos para além da paleta. |
 | Operações e recuperação | Detalhar resultados por arquivo nos lotes, ampliar a recuperação após falhas e oferecer mais opções ao fechar uma janela com operações ativas. A restauração pela lixeira já existe. Faltam esvaziamento com confirmação e cobertura de lixeiras de dispositivos removíveis. |
-| Integração com o sistema | Escolher o aplicativo em **Abrir com**, arrastar arquivos entre programas, exibir espaço livre e montar ou ejetar unidades. No Windows, integrar a área de transferência e a lixeira nativas e implementar movimentação segura entre unidades. |
+| Integração com o sistema | No Linux, validar o portal com mais programas, implementar filtros de extensão, ampliar o arraste de saída para X11 e oferecer desligamento seguro do dispositivo após desmontar. No Windows, integrar a área de transferência e a lixeira nativas e implementar movimentação segura entre unidades. |
 | Pré-visualização | Exibir a prévia em um painel lateral permanente e usar Espaço nos itens de arquivos compactados. O painel **Detalhes** atual mostra propriedades. |
 
 ### Recursos planejados
@@ -79,9 +87,9 @@ Os itens abaixo distinguem melhorias de funções existentes, recursos novos e t
 - **Arquivos compactados** — editar pacotes existentes, criar outros formatos e ampliar o suporte a senhas para 7Z e RAR.
 - **Organização de pastas** — reunir arquivos de várias subpastas em um nível, com prévia de conflitos, registro das origens e opção de desfazer.
 - **Conversão de arquivos** — oferecer conversões pelo menu de contexto e um menu radial acionado pelo botão do meio.
-- **Rede** — acessar compartilhamentos, lidar com autenticação e permitir reconexão após quedas.
+- **Rede** — permitir reconexão após quedas e ampliar as operações de escrita em sistemas remotos.
 
-Há também propostas em estudo, sem compromisso de entrega. Entre elas estão tornar o Rustfiles o gerenciador padrão, integrar os diálogos de abrir e salvar de outros programas, alternar a renderização entre GPU e CPU, oferecer complementos opcionais e experimentar uma área de trabalho própria com barra de aplicativos e menu Iniciar.
+Há também propostas em estudo, sem compromisso de entrega. Entre elas estão alternar a renderização entre GPU e CPU, oferecer complementos opcionais e experimentar uma área de trabalho própria com barra de aplicativos e menu Iniciar.
 
 ### Validações pendentes
 

@@ -118,7 +118,7 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 - [x] **Selecionar por retângulo** a partir da área vazia ou borda da lista. O teste GPUI em `ui/gestures.rs` verifica lista, grade e total em bytes.
 - [ ] **Completar navegação pelo teclado** com Page Up/Down e busca por digitação. Setas, Home e End já funcionam.
 - [ ] **Validar o menu de contexto** para item, seleção e espaço vazio. Testar clique direito fora da seleção e abertura perto das bordas.
-- [ ] **Estender arraste a aplicativos externos**. O arraste interno já aceita pastas, abas, caminho e lateral. Testes GPUI confirmam cópia e movimento com Shift para pastas. Validar Escape e alvos inválidos.
+- [x] **Arraste de arquivos locais entre aplicativos** no Wayland. Testes cobrem entrada, cancelamento, metadados de saída e bloqueio de caminhos virtuais. Validar a interoperabilidade com outros programas e a saída em X11.
 - [x] **Codificar listas locais para a área de transferência Wayland**. `clipboard::tests::file_uris_round_trip` cobre espaços, acentos, quebras de linha, bytes inválidos e rejeição de URIs remotas.
 - [ ] **Validar cópias nos dois sentidos** com outro gerenciador e wl-clipboard. Recortes vindos de fora são recusados. Testar também a alternativa interna sem wl-copy.
 - [x] **Ordenar por nome, tamanho, tipo e data**, com direção reversível e pastas primeiro. `order.rs` testa números longos, zeros à esquerda e ordem natural.
@@ -180,14 +180,20 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 - [ ] **Implementar coluna Git** para itens modificados, novos, ignorados e em conflito. Testar repositório grande, submódulos e pasta fora do Git.
 - [ ] **Implementar reunião de subpastas em um nível** com prévia e mapa de origens. Resolver nomes repetidos e validar restauração da árvore com Ctrl+Z.
 - [ ] **Implementar conversão pelo menu de contexto e menu radial** com botão do meio. Definir combinações suportadas para imagens, áudio, vídeo, documentos, planilhas e compactados. Conferir saída e preservação do original.
-- [ ] **Implementar acesso a compartilhamentos de rede**. Testar latência alta, reconexão, autenticação cancelada e navegação local simultânea.
+- [ ] **Validar SMB e SFTP em servidores reais**. Cobrir latência, reconexão, autenticação cancelada e limitações de escrita do GVfs.
 
 ## P3 · Integrações por plataforma
 
-- [ ] **Investigar gerenciador padrão no Linux**. Abrir diretórios a partir de outros programas e restaurar a associação anterior.
+- [x] **Gerenciador padrão no Linux**. Associação por usuário e restauração de `inode/directory` verificadas com perfil XDG descartável. [Guia Linux](docs/LINUX.md).
+- [x] **Sway e Hyprland**. Identificador de janela e exemplos de Super+E em Sway, Lua e Hyprlang. Validar os atalhos em sessões reais.
+- [x] **Dispositivos e rede**. Indicadores de capacidade, montagem e desmontagem USB por UDisks, acesso SMB, SFTP e MTP via GVfs.
+- [x] **Abrir com e notificações**. Seletor do desktop via GIO e notificações GPUI configuráveis para transferências e compactados.
+- [x] **Empacotamento Linux**. Lançador portátil com perfil próprio, pacote de release e PKGBUILD para a árvore local.
+- [ ] **Testar hardware e integração real**. Usar pendrive, dispositivo ocupado, Android bloqueado e desbloqueado, sessão sem agente Polkit e servidor de notificações indisponível.
 - [ ] **Investigar portabilidade para Windows**. Isolar cp, gio, xdg-open e operações Unix. Testar unidades, caminhos UNC, nomes reservados e arquivos bloqueados.
 - [ ] **Investigar integração com Explorer** para pastas, Este Computador, Lixeira e Win+E. Documentar limites por versão e testar reversão.
-- [ ] **Investigar diálogos Abrir e Salvar** em aplicativos compatíveis, incluindo Chrome. Validar seleção múltipla, extensão, cancelamento e retorno ao diálogo padrão.
+- [x] **Portal experimental Abrir e Salvar**. Seletor GPUI e ponte D-Bus para OpenFile, SaveFile e SaveFiles. Testes de protocolo em sessão isolada.
+- [ ] **Completar o portal** com filtros, opções, modalidade e validação no navegador e em aplicativos Flatpak.
 - [ ] **Investigar alternância GPU/CPU** sob carga. Medir tempo por quadro, consumo e cintilação. Confirmar preservação de foco, rolagem e seleção.
 - [ ] **Projetar complementos opcionais** com instalação explícita, permissões e remoção. Testar falha de inicialização, incompatibilidade e recuperação com complementos desativados.
 - [ ] **Investigar dock, menu Iniciar e área de trabalho próprios** em ambiente isolado. Manter o recurso experimental desativado por padrão e validar a volta ao desktop original.

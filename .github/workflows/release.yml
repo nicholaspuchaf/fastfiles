@@ -27,9 +27,10 @@ jobs:
       - name: Testar interface, arquivos e mídia no Linux
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils desktop-file-utils xdg-utils dbus-daemon libglib2.0-bin python3-gi
           python3 -m unittest discover -s tools -p 'test_*.py'
           cargo test --locked --release --features screenshot -- --include-ignored
+          bash tools/linux-check.sh
       - name: Testar no Windows com MSVC
         if: runner.os == 'Windows'
         run: cargo test --locked --release -- --include-ignored
@@ -52,11 +53,7 @@ jobs:
       - name: Empacotar Linux x64
         if: runner.os == 'Linux'
         run: |
-          mkdir -p dist package
-          install -m 755 target/release/rustfiles package/rustfiles
-          cp README.md package/
-          cp assets/lucide/LICENSE package/LICENSE-lucide.txt
-          tar -czf dist/Rustfiles-Linux-x64.tar.gz -C package .
+          bash tools/linux-release.sh --no-build
       - name: Empacotar Windows x64
         if: runner.os == 'Windows'
         shell: pwsh
