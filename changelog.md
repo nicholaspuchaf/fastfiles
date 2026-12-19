@@ -2,6 +2,19 @@
 
 ## 2026-12-19
 
+### [20b79e8](https://github.com/nicholaspuchaf/fastfiles/commit/20b79e8c72f7e12808af61e9d856195127780f79) — Distribuição e portal do Linux
+
+- O pacote Linux inclui o lançador portátil, exemplos de Super+E no Sway e Hyprland e o [guia de instalação e reversão](docs/LINUX.md).
+- O PKGBUILD gera um pacote Arch a partir dos fontes locais. Ele instala o provedor opcional de diálogos de abrir e salvar para aplicativos que usam o portal XDG.
+- A validação da release Linux verifica a associação de pastas em perfil temporário e testa o protocolo do portal com um seletor simulado em D-Bus privado.
+
+### [379bb13](https://github.com/nicholaspuchaf/fastfiles/commit/379bb13ad2bf68e9e8058d1acba47ce57eb31ef4) — Integração com o desktop Linux
+
+- Em Configurações, é possível definir o Rustfiles como aplicativo padrão de pastas, restaurar o anterior e alternar notificações de transferências e compactados.
+- O painel Dispositivos e rede mostra o espaço livre, permite montar e desmontar unidades USB e oferece acesso a SMB, SFTP e Android com os complementos do GVfs.
+- O menu de contexto ganhou a opção Abrir com. No Wayland, arquivos locais podem ser arrastados entre programas.
+- O seletor GPUI aceita arquivos, pastas e seleção múltipla. Ao salvar, solicita confirmação para escolher um arquivo existente. O perfil portátil separa preferências, sessão e histórico.
+
 ### [67c0206](https://github.com/nicholaspuchaf/fastfiles/commit/67c0206cf4df3937b4dfdd2bdf3eaf8aaa13b5b6) — Guia de uso e funcionalidades em português
 
 - O [README](README.md) detalha os recursos disponíveis, as limitações por plataforma e o que ainda está em desenvolvimento. Inclui instruções para verificar downloads, compilar, testar e trabalhar com compactados.
