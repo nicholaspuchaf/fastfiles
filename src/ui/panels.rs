@@ -15,7 +15,35 @@ impl Explorer {
         let page = &self.pages[self.active];
         let mut items = Vec::new();
         let mut quick = 0;
-        if let Some(path) = &page.selected {
+        use crate::archive_jobs::Command as Archive;
+        if page.tab.listing.archive.is_some() {
+            if let Some(path) = &page.selected {
+                if page.selection.len() == 1
+                    && page
+                        .tab
+                        .listing
+                        .entries
+                        .iter()
+                        .any(|e| e.is_dir && &e.path == path)
+                {
+                    items.push((tr("Abrir"), icon!("folder"), Action::Activate(path.clone())));
+                }
+            }
+            items.push((
+                tr(if page.selection.is_empty() {
+                    "Extrair tudo"
+                } else {
+                    "Extrair seleção"
+                }),
+                icon!("file-archive"),
+                Action::Archive(Archive::Extract),
+            ));
+            items.push((
+                tr("Verificar integridade"),
+                icon!("check"),
+                Action::Archive(Archive::Verify),
+            ));
+        } else if let Some(path) = &page.selected {
             if !self.busy {
                 items.extend([
                     (tr("Recortar"), icon!("scissors"), Action::Cut),
@@ -35,6 +63,16 @@ impl Explorer {
             }
             if !self.busy {
                 items.push((tr("Duplicar"), icon!("layers"), Action::Duplicate));
+                items.push((
+                    tr("Compactar em ZIP"),
+                    icon!("file-archive"),
+                    Action::Archive(Archive::Zip(false)),
+                ));
+                items.push((
+                    tr("Criar ZIP com senha"),
+                    icon!("file-archive"),
+                    Action::Archive(Archive::Zip(true)),
+                ));
             }
         } else {
             items.push((tr("Atualizar"), icon!("refresh-cw"), Action::Refresh));
@@ -62,7 +100,7 @@ impl Explorer {
                 items.push((label, icon!("folder"), Action::Favorite(folder.clone())));
             }
         }
-        if page.selection.is_empty() {
+        if page.selection.is_empty() && page.tab.listing.archive.is_none() {
             items.push((tr("Abrir no terminal"), icon!("monitor"), Action::Terminal));
             let label = if page.hidden {
                 tr("Ocultar itens ocultos")

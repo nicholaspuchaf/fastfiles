@@ -1,3 +1,4 @@
+pub mod archives;
 pub mod encoded_path;
 pub mod listing;
 pub mod locale;

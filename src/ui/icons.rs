@@ -20,7 +20,9 @@ fn format_style(ext: &str) -> (&'static [u8], u32) {
         "gif" | "svg" | "webp" => (icon!("file-image"), 0x8b42d5),
         "mp4" | "mkv" | "webm" => (icon!("file-video"), 0x6241c8),
         "mp3" | "flac" | "wav" => (icon!("file-audio"), 0xb33495),
-        "zip" | "tar" | "gz" | "rar" | "7z" => (icon!("file-archive"), 0xb07b15),
+        "zip" | "tar" | "gz" | "rar" | "7z" | "iso" | "zst" | "tgz" | "tzst" => {
+            (icon!("file-archive"), 0xb07b15)
+        }
         "rs" | "html" => (icon!("file-code"), 0xb35128),
         "py" | "css" => (icon!("file-code"), 0x357eb5),
         "js" | "json" | "toml" => (icon!("file-code"), 0x987514),

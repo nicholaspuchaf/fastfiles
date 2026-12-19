@@ -17,6 +17,7 @@ pub struct Entry {
 
 #[derive(Default)]
 pub struct Listing {
+    pub archive: Option<(PathBuf, bool)>,
     pub entries: Vec<Entry>,
     pub loading: bool,
     pub error: Option<String>,
@@ -25,6 +26,7 @@ pub struct Listing {
 }
 
 enum Update {
+    Archive(PathBuf, bool, Vec<Entry>, Option<String>),
     Batch(Vec<Entry>),
     Finished(Vec<Entry>, Option<String>),
 }
@@ -82,6 +84,12 @@ impl Listing {
         let mut changed = false;
         loop {
             match responses.try_recv() {
+                Ok(Update::Archive(root, encrypted, entries, error)) => {
+                    self.archive = Some((root, encrypted));
+                    self.entries = entries;
+                    self.finish(error);
+                    return true;
+                }
                 Ok(Update::Batch(batch)) => {
                     self.entries.extend(batch);
                     changed = true;
@@ -142,6 +150,31 @@ impl Request {
             let directory = match fs::read_dir(&folder) {
                 Ok(directory) => directory,
                 Err(error) => {
+                    if folder == self.path {
+                        if let Some(root) = folder
+                            .ancestors()
+                            .find(|p| crate::archives::supported(p) && p.is_file())
+                        {
+                            let update = match crate::archives::list(
+                                root,
+                                &folder,
+                                self.recursive,
+                                self.hidden,
+                            ) {
+                                Ok((entries, encrypted)) => {
+                                    Update::Archive(root.to_owned(), encrypted, entries, None)
+                                }
+                                Err(e) => Update::Archive(
+                                    root.to_owned(),
+                                    false,
+                                    vec![],
+                                    Some(e.to_string()),
+                                ),
+                            };
+                            let _ = self.reply.send(update);
+                            return;
+                        }
+                    }
                     first_error.get_or_insert_with(|| format!("{} · {error}", folder.display()));
                     continue;
                 }

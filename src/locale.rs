@@ -77,6 +77,28 @@ pub fn tr(key: &str) -> &str {
 
 fn english_label(key: &str) -> &str {
     match key {
+        "Caminho inseguro ou tipo de arquivo não permitido." => {
+            "Unsafe path or unsupported file type."
+        }
+        "O compactado excede os limites de segurança." => "Archive exceeds safety limits.",
+        "Pasta inexistente." => "Folder does not exist.",
+        "Tamanho inválido." => "Invalid size.",
+        "Nome duplicado." => "Duplicate name.",
+        "Somente leitura. Extraia os itens primeiro." => "Read only. Extract items first.",
+        "Compactando ZIP" => "Creating ZIP",
+        "Verificando…" => "Verifying…",
+        "Extraindo…" => "Extracting…",
+        "Verificação concluída sem erros." => "Verification completed without errors.",
+        "Extrair tudo" => "Extract all",
+        "Extrair seleção" => "Extract selection",
+        "Verificar integridade" => "Verify integrity",
+        "Compactar em ZIP" => "Compress to ZIP",
+        "Criar ZIP com senha" => "Create password-protected ZIP",
+        "Senha incorreta." => "Incorrect password.",
+        "Senha" => "Password",
+        "Protegido por senha" => "Password protected",
+        "Somente leitura" => "Read only",
+        "O destino já existe." => "Destination already exists.",
         "Idioma" => "Language",
         "Excluir" => "Delete",
         "Mais opções" => "More options",

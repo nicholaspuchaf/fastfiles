@@ -56,7 +56,7 @@ impl Stamp {
     }
 }
 
-pub(super) fn rename(source: &Path, target: &Path) -> io::Result<()> {
+pub(crate) fn rename(source: &Path, target: &Path) -> io::Result<()> {
     fn wide(path: &Path) -> io::Result<Vec<u16>> {
         let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
         if units.contains(&0) {

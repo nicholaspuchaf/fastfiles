@@ -347,6 +347,96 @@ impl Explorer {
     fn actions(&self, cx: &mut Context<Self>) -> Div {
         let c = self.style;
         let mut actions = bar(44.).border_b_1().border_color(rgb(c.border));
+        use crate::archive_jobs::Command as Archive;
+        if let Some(prompt) = &self.archive_job.pending {
+            return actions
+                .child(tr("Senha"))
+                .child(
+                    div()
+                        .flex_1()
+                        .truncate()
+                        .rounded_md()
+                        .bg(rgb(c.selected))
+                        .px_2()
+                        .child(format!(
+                            "{}▏",
+                            "•".repeat(prompt.password.chars().count().min(64))
+                        )),
+                )
+                .child(self.button(
+                    "enter-password",
+                    tr("Confirmar").into(),
+                    Action::Archive(Archive::Confirm),
+                    true,
+                    cx,
+                ))
+                .child(self.button(
+                    "cancel-password",
+                    tr("Cancelar").into(),
+                    Action::Archive(Archive::Cancel),
+                    false,
+                    cx,
+                ));
+        }
+        if let Some((label, n)) = self.archive_job.running {
+            return actions
+                .child(tr(label))
+                .when(label == "Compactando ZIP", |row| {
+                    row.child(
+                        div()
+                            .flex_1()
+                            .h(px(6.))
+                            .rounded_full()
+                            .bg(rgb(c.hover))
+                            .child(
+                                div()
+                                    .rounded_full()
+                                    .h_full()
+                                    .w(relative(n as f32 / 100.))
+                                    .bg(rgb(c.accent)),
+                            ),
+                    )
+                    .child(format!("{n}%"))
+                });
+        }
+        let page = &self.pages[self.active];
+        if let Some((_, protected)) = &page.tab.listing.archive {
+            let label = if page.selection.is_empty() {
+                "Extrair tudo"
+            } else {
+                "Extrair seleção"
+            };
+            return actions
+                .child(glyph(icon!("file-archive"), 18.).text_color(rgb(c.accent)))
+                .when(!self.layout.narrow, |row| {
+                    row.child(tr(if *protected {
+                        "Protegido por senha"
+                    } else {
+                        "Somente leitura"
+                    }))
+                })
+                .child(self.button(
+                    "extract",
+                    tr(label).into(),
+                    Action::Archive(Archive::Extract),
+                    true,
+                    cx,
+                ))
+                .child(self.button(
+                    "verify",
+                    tr("Verificar integridade").into(),
+                    Action::Archive(Archive::Verify),
+                    false,
+                    cx,
+                ))
+                .child(self.tool(
+                    tr("Mostrar itens ocultos"),
+                    icon!("eye"),
+                    Action::Hidden,
+                    true,
+                    cx,
+                ));
+        }
         if self.busy {
             return actions.py_2().child(tr("Operação em andamento…"));
         }

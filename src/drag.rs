@@ -3,11 +3,12 @@ use crate::commands::{item_count, Transfer};
 use std::cell::OnceCell;
 
 struct Drag {
+    archive: Option<(PathBuf, bool)>,
     source: PathBuf,
     paths: OnceCell<Vec<PathBuf>>,
 }
 
-struct Preview(usize);
+struct Preview(usize, bool);
 
 impl Render for Preview {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -17,11 +18,15 @@ impl Render for Preview {
             .text_sm()
             .rounded_md()
             .p_2()
-            .child(rustfiles::localized!(
-                "{} · Copiar   Shift · Mover",
-                "{} · Copy   Shift · Move",
-                item_count(self.0)
-            ))
+            .child(if self.1 {
+                rustfiles::localized!("{} · Extrair", "{} · Extract", item_count(self.0))
+            } else {
+                rustfiles::localized!(
+                    "{} · Copiar   Shift · Mover",
+                    "{} · Copy   Shift · Move",
+                    item_count(self.0)
+                )
+            })
     }
 }
 
@@ -36,6 +41,7 @@ impl Explorer {
         let entry = &self.pages[pane].tab.listing.entries[self.rows_for(pane)[row]];
         let view = cx.entity();
         let drag = Drag {
+            archive: self.pages[pane].tab.listing.archive.clone(),
             source: entry.path.clone(),
             paths: OnceCell::new(),
         };
@@ -55,7 +61,7 @@ impl Explorer {
                     vec![drag.source.clone()]
                 }
             });
-            cx.new(|_| Preview(paths.len()))
+            cx.new(|_| Preview(paths.len(), drag.archive.is_some()))
         });
         if entry.is_dir {
             self.drop_target(element, entry.path.clone(), cx)
@@ -78,6 +84,25 @@ impl Explorer {
                 let Some(paths) = drag.paths.get() else {
                     return;
                 };
+                if app
+                    .pages
+                    .iter()
+                    .filter_map(|p| p.tab.listing.archive.as_ref())
+                    .any(|(root, _)| folder.starts_with(root))
+                {
+                    app.message = tr("Somente leitura. Extraia os itens primeiro.").into();
+                    cx.notify();
+                    return;
+                }
+                if let Some((root, encrypted)) = &drag.archive {
+                    return app.extract_drag(
+                        root.clone(),
+                        *encrypted,
+                        paths.clone(),
+                        folder.clone(),
+                        cx,
+                    );
+                }
                 let mode = if window.modifiers().shift {
                     Transfer::Move
                 } else {

@@ -11,9 +11,11 @@ mod windows;
 #[cfg(windows)]
 use windows as transfer;
 #[cfg(windows)]
-pub use windows::Stamp;
+pub(crate) use windows::rename;
 #[cfg(windows)]
-use windows::{rename, sync_parent};
+use windows::sync_parent;
+#[cfg(windows)]
+pub use windows::Stamp;
 #[cfg(unix)]
 mod staging;
 use crate::locale::tr;
@@ -185,7 +187,7 @@ fn sync_parent(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(unix)]
-fn rename(source: &Path, target: &Path) -> io::Result<()> {
+pub(crate) fn rename(source: &Path, target: &Path) -> io::Result<()> {
     renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE).map_err(Into::into)
 }
 

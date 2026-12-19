@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
+mod archive_jobs;
 mod clipboard;
 mod commands;
 mod desktop;
@@ -87,6 +88,7 @@ enum Field {
 
 #[derive(Clone)]
 enum Action {
+    Archive(archive_jobs::Command),
     Direct(ui::media::Control),
     Language(rustfiles::locale::Language),
     Jobs(transfers::Command),
@@ -138,6 +140,7 @@ struct InterfaceLanguage(rustfiles::locale::Language);
 impl Global for InterfaceLanguage {}
 
 struct Explorer {
+    archive_job: archive_jobs::State,
     jobs: transfers::Manager,
     product: productivity::State,
     workspace: workspace::Workspace,
@@ -214,6 +217,7 @@ impl Explorer {
         })
         .detach();
         let mut app = Self {
+            archive_job: Default::default(),
             jobs: Default::default(),
             product: Default::default(),
             workspace: Default::default(),
@@ -261,7 +265,7 @@ impl Explorer {
             window.on_window_should_close(cx, move |_, cx| {
                 owner
                     .update(cx, |app, cx| {
-                        if app.jobs.jobs.is_empty() {
+                        if app.jobs.jobs.is_empty() && app.archive_job.running.is_none() {
                             return true;
                         }
                         app.jobs.panel = transfers::Panel::Closed;
@@ -334,6 +338,34 @@ impl Explorer {
 
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
         self.menu = None;
+        if let Action::Archive(command) = action {
+            return self.archive_command(command, cx);
+        }
+        if self.archive_job.pending.is_some() {
+            return;
+        }
+        if self.pages[self.active].tab.listing.archive.is_some()
+            && matches!(
+                action,
+                Action::Create
+                    | Action::NewFile
+                    | Action::Rename
+                    | Action::Trash
+                    | Action::Paste
+                    | Action::Cut
+                    | Action::Copy
+                    | Action::Duplicate
+                    | Action::Terminal
+                    | Action::Preview
+                    | Action::Product(
+                        productivity::Command::Batch | productivity::Command::Editor(_)
+                    )
+            )
+        {
+            self.message = tr("Somente leitura. Extraia os itens primeiro.").into();
+            cx.notify();
+            return;
+        }
         match action {
             Action::Direct(cmd) => return self.direct(cmd, cx),
             Action::Jobs(cmd) => return self.job_command(cmd, cx),
@@ -517,8 +549,11 @@ impl Explorer {
     fn activate(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let entries = &self.pages[self.active].tab.listing.entries;
         if let Some(entry) = entries.iter().find(|item| item.path == path) {
-            if entry.is_dir {
+            let inside = self.pages[self.active].tab.listing.archive.is_some();
+            if entry.is_dir || (!inside && rustfiles::archives::supported(&path)) {
                 self.dispatch(Action::Open(path), cx);
+            } else if inside {
+                self.message = tr("Somente leitura. Extraia os itens primeiro.").into();
             } else {
                 self.open_external(path, cx);
             }
@@ -526,6 +561,9 @@ impl Explorer {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.archive_job.pending.is_some() {
+            return self.password_key(event, cx);
+        }
         let stroke = &event.keystroke;
         let key = stroke.key.as_str();
         let modifiers = stroke.modifiers;
