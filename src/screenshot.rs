@@ -21,10 +21,18 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
     let mut preview = false;
     let mut opaque = false;
     let mut split = None;
+    #[cfg(target_os = "linux")]
+    let mut devices = false;
+    #[cfg(target_os = "linux")]
+    let mut save = false;
     let mut transfers = false;
     let mut palette = false;
     while let Some(option) = args.next() {
         match option.as_str() {
+            #[cfg(target_os = "linux")]
+            "--devices" => devices = true,
+            #[cfg(target_os = "linux")]
+            "--save" => save = true,
             "--transfers" => transfers = true,
             "--palette" => palette = true,
             "--settings" => settings = true,
@@ -91,6 +99,16 @@ pub fn capture() -> Result<(), Box<dyn std::error::Error>> {
             }
             if preview && view.pages[view.active].selected.is_none() {
                 return Err("Use --preview com --select".into());
+            }
+            #[cfg(target_os = "linux")]
+            if devices {
+                view.linux.inventory = crate::linux::inspect(view.pages[0].tab.path.clone());
+                view.linux.panel = true;
+            }
+            #[cfg(target_os = "linux")]
+            if save {
+                view.linux.picker = crate::linux::picker::Picker::parse("--pick-save");
+                view.linux.picker.as_mut().unwrap().name = "rustfiles.zip".into();
             }
             view.settings = settings;
             view.prefs.language = cx.global::<InterfaceLanguage>().0;

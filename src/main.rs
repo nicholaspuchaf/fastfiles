@@ -4,6 +4,8 @@ mod clipboard;
 mod commands;
 mod desktop;
 mod folder_size;
+#[cfg(target_os = "linux")]
+mod linux;
 mod productivity;
 mod transfers;
 mod volumes;
@@ -88,6 +90,8 @@ enum Field {
 
 #[derive(Clone)]
 enum Action {
+    #[cfg(target_os = "linux")]
+    Linux(linux::Cmd),
     Archive(archive_jobs::Command),
     Direct(ui::media::Control),
     Language(rustfiles::locale::Language),
@@ -140,6 +144,8 @@ struct InterfaceLanguage(rustfiles::locale::Language);
 impl Global for InterfaceLanguage {}
 
 struct Explorer {
+    #[cfg(target_os = "linux")]
+    linux: linux::State,
     archive_job: archive_jobs::State,
     jobs: transfers::Manager,
     product: productivity::State,
@@ -217,6 +223,8 @@ impl Explorer {
         })
         .detach();
         let mut app = Self {
+            #[cfg(target_os = "linux")]
+            linux: Default::default(),
             archive_job: Default::default(),
             jobs: Default::default(),
             product: Default::default(),
@@ -278,11 +286,25 @@ impl Explorer {
                     })
                     .unwrap_or(true)
             });
-            if std::env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--bench-ui")) {
+            if !std::env::args_os()
+                .nth(1)
+                .is_some_and(|s| s == "--bench-ui" || s.as_encoded_bytes().starts_with(b"--pick-"))
+            {
                 app.check_recovery(cx);
             }
         }
         app
+    }
+
+    fn picking(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.linux.picker.is_some()
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
     }
 
     fn watch_loading(&mut self, cx: &mut Context<Self>) {
@@ -338,6 +360,34 @@ impl Explorer {
 
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
         self.menu = None;
+        #[cfg(target_os = "linux")]
+        {
+            if self.linux.picker.is_some()
+                && !matches!(
+                    action,
+                    Action::Open(_)
+                        | Action::Activate(_)
+                        | Action::Back
+                        | Action::Forward
+                        | Action::Up
+                        | Action::Refresh
+                        | Action::Hidden
+                        | Action::Sort(_)
+                        | Action::Reverse
+                        | Action::Edit(Field::Address | Field::Filter)
+                        | Action::ClearFilter
+                        | Action::Linux(linux::Cmd::Accept | linux::Cmd::Cancel | linux::Cmd::Name)
+                )
+            {
+                return;
+            }
+            if let Action::Linux(command) = action {
+                return self.linux_command(command, cx);
+            }
+            if matches!(action, Action::Open(_)) {
+                self.linux.panel = false;
+            }
+        }
         if let Action::Archive(command) = action {
             return self.archive_command(command, cx);
         }
@@ -549,6 +599,11 @@ impl Explorer {
     fn activate(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         let entries = &self.pages[self.active].tab.listing.entries;
         if let Some(entry) = entries.iter().find(|item| item.path == path) {
+            #[cfg(target_os = "linux")]
+            if !entry.is_dir && self.linux.picker.is_some() {
+                self.picker_command(linux::Cmd::Accept, cx);
+                return;
+            }
             let inside = self.pages[self.active].tab.listing.archive.is_some();
             if entry.is_dir || (!inside && rustfiles::archives::supported(&path)) {
                 self.dispatch(Action::Open(path), cx);
@@ -561,6 +616,15 @@ impl Explorer {
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        {
+            if self.picker_key(event, cx) {
+                return;
+            }
+            if self.linux.panel && event.keystroke.key == "escape" {
+                return self.linux_command(linux::Cmd::Close, cx);
+            }
+        }
         if self.archive_job.pending.is_some() {
             return self.password_key(event, cx);
         }
@@ -595,7 +659,7 @@ impl Explorer {
         {
             return self.job_command(transfers::Command::Close, cx);
         }
-        if self.product_key(event, cx) {
+        if !self.picking() && self.product_key(event, cx) {
             return;
         }
         if modifiers.control && key == "h" && self.editing == Some(Field::Filter) {
@@ -681,7 +745,25 @@ impl Explorer {
                     unreachable!()
                 }
                 Some(Field::Address) => {
-                    let path = self.pages[self.active].tab.path.join(&self.address);
+                    #[cfg(target_os = "linux")]
+                    if self.address.contains("://") && !self.address.starts_with("file://") {
+                        let uri = std::mem::take(&mut self.address);
+                        self.dispatch(Action::Linux(linux::Cmd::Connect(uri)), cx);
+                        return;
+                    }
+                    let path = if self.address.starts_with("file://") {
+                        let Some(path) = url::Url::parse(&self.address)
+                            .ok()
+                            .and_then(|u| u.to_file_path().ok())
+                        else {
+                            self.message = tr("URI inválida.").into();
+                            cx.notify();
+                            return;
+                        };
+                        path
+                    } else {
+                        self.pages[self.active].tab.path.join(&self.address)
+                    };
                     self.dispatch(Action::Open(path), cx);
                 }
                 Some(Field::Filter) => cx.notify(),
@@ -735,6 +817,19 @@ impl Explorer {
 fn main() {
     let started = std::time::Instant::now();
     let argument = std::env::args_os().nth(1);
+    #[cfg(target_os = "linux")]
+    if let Some(flag @ ("--set-default" | "--restore-default")) =
+        argument.as_deref().and_then(|s| s.to_str())
+    {
+        match linux::defaults::change(flag == "--restore-default") {
+            Ok(status) => println!("{status}"),
+            Err(error) => {
+                eprintln!("{error}");
+                std::process::exit(1)
+            }
+        }
+        return;
+    }
     if argument.as_deref() == Some(std::ffi::OsStr::new("--screenshot")) {
         #[cfg(feature = "screenshot")]
         {
@@ -757,6 +852,25 @@ fn main() {
         }
         return;
     }
+    #[cfg(target_os = "linux")]
+    let picker = argument
+        .as_ref()
+        .and_then(|s| s.to_str())
+        .and_then(linux::picker::Picker::parse)
+        .map(|mut picker| {
+            picker.name = std::env::args_os()
+                .nth(3)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            picker
+        });
+    #[cfg(target_os = "linux")]
+    let argument = if picker.is_some() {
+        std::env::args_os().nth(2)
+    } else {
+        argument
+    };
     let profiling = argument.as_deref() == Some(std::ffi::OsStr::new("--bench-ui"));
     let argument = if profiling {
         std::env::args_os().nth(2)
@@ -767,13 +881,22 @@ fn main() {
         eprintln!("Uso: rustfiles --bench-ui PASTA");
         std::process::exit(2);
     }
-    let start = argument.and_then(|path| std::path::absolute(path).ok());
+    let start = argument.and_then(|path| {
+        if path.as_encoded_bytes().starts_with(b"file://") {
+            return url::Url::parse(path.to_str()?).ok()?.to_file_path().ok();
+        }
+        std::path::absolute(path).ok()
+    });
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
+            #[cfg(target_os = "linux")]
+            cx.set_app_identity("rustfiles", "Rustfiles");
             let bounds = Bounds::centered(None, size(px(1060.), px(680.)), cx);
             cx.open_window(
                 WindowOptions {
+                    #[cfg(target_os = "linux")]
+                    app_id: Some("rustfiles".into()),
                     window_background: WindowBackgroundAppearance::Blurred,
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
@@ -782,7 +905,11 @@ fn main() {
                     cx.new(|cx| {
                         let restore = start.is_none();
                         let mut app = Explorer::new(window, cx, start);
-                        if !profiling {
+                        #[cfg(target_os = "linux")]
+                        {
+                            app.linux.picker = picker;
+                        }
+                        if !profiling && !app.picking() {
                             app.install_session(restore, cx);
                         }
                         if profiling {

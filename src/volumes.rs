@@ -23,7 +23,7 @@ pub fn mounted() -> std::io::Result<Vec<Volume>> {
 
 // O kernel representa espaços e outros caracteres como sequências octais.
 #[cfg(unix)]
-fn mount_path(bytes: &[u8]) -> PathBuf {
+pub(crate) fn mount_path(bytes: &[u8]) -> PathBuf {
     let mut path = Vec::with_capacity(bytes.len());
     let mut rest = bytes;
     while let Some((&byte, tail)) = rest.split_first() {
@@ -63,7 +63,16 @@ fn parse_volume(line: &[u8]) -> Option<Volume> {
         && (!source.starts_with("/dev")
             || matches!(
                 path.to_str(),
-                Some("/" | "/home" | "/boot" | "/boot/efi" | "/efi" | "/var" | "/tmp")
+                Some(
+                    "/" | "/home"
+                        | "/root"
+                        | "/srv"
+                        | "/boot"
+                        | "/boot/efi"
+                        | "/efi"
+                        | "/var"
+                        | "/tmp"
+                )
             )
             || path.starts_with("/var")
             || path.starts_with("/.snapshots"))

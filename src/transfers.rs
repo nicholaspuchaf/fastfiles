@@ -227,6 +227,8 @@ impl Explorer {
             let _ = view.update(cx, |app, cx| {
                 app.jobs.jobs.retain(|j| j.id != id);
                 app.message = result.history.summary();
+                #[cfg(target_os = "linux")]
+                app.notify_desktop(cx);
                 app.jobs.notice = app.message.clone();
                 let notice = app.jobs.notice.clone();
                 cx.spawn(async move |view, cx| {

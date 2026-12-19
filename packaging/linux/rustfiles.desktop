@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Rustfiles
+GenericName=File Manager
+GenericName[pt_BR]=Gerenciador de arquivos
+Exec=rustfiles %f
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=rustfiles

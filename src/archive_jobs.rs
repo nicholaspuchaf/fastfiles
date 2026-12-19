@@ -196,6 +196,8 @@ impl Explorer {
                         }
                     }
                 }
+                #[cfg(target_os = "linux")]
+                app.notify_desktop(cx);
                 app.archive_job.running = None;
                 cx.notify();
                 false

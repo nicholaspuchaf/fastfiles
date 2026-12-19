@@ -11,6 +11,9 @@ pub(crate) struct Menu {
 
 impl Explorer {
     pub(crate) fn show_menu(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.picking() {
+            return;
+        }
         self.editing = None;
         let page = &self.pages[self.active];
         let mut items = Vec::new();
@@ -59,6 +62,20 @@ impl Explorer {
                     icon!("external-link"),
                     Action::Activate(path.clone()),
                 ));
+                #[cfg(target_os = "linux")]
+                if page
+                    .tab
+                    .listing
+                    .entries
+                    .iter()
+                    .any(|e| !e.is_dir && e.path == *path)
+                {
+                    items.push((
+                        tr("Abrir com…"),
+                        icon!("external-link"),
+                        Action::Linux(crate::linux::Cmd::OpenWith(path.clone())),
+                    ));
+                }
                 items.push((tr("Prévia"), icon!("eye"), Action::Preview));
             }
             if !self.busy {

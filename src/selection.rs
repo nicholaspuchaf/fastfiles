@@ -67,6 +67,23 @@ impl Page {
 impl Explorer {
     pub(super) fn select(&mut self, row: usize, control: bool, shift: bool) {
         self.pages[self.active].select_row(&self.visible, row, control, shift);
+        #[cfg(target_os = "linux")]
+        if let Some(picker) = &mut self.linux.picker {
+            let page = &self.pages[self.active];
+            if picker.mode == crate::linux::picker::Mode::Save {
+                if let Some(entry) = page.selected.as_ref().and_then(|p| {
+                    page.tab
+                        .listing
+                        .entries
+                        .iter()
+                        .find(|e| e.path == *p && !e.is_dir)
+                }) {
+                    picker.name = entry.name.clone();
+                    picker.overwrite = None;
+                    picker.typing = true;
+                }
+            }
+        }
         self.editing = None;
     }
 

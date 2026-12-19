@@ -1,4 +1,6 @@
 mod activity;
+#[cfg(target_os = "linux")]
+mod linux;
 mod productivity;
 use super::*;
 use chrono::{DateTime, Local};
@@ -346,6 +348,10 @@ impl Explorer {
 
     fn actions(&self, cx: &mut Context<Self>) -> Div {
         let c = self.style;
+        #[cfg(target_os = "linux")]
+        if let Some(picker) = &self.linux.picker {
+            return self.picker_bar(picker, cx);
+        }
         let mut actions = bar(44.).border_b_1().border_color(rgb(c.border));
         use crate::archive_jobs::Command as Archive;
         if let Some(prompt) = &self.archive_job.pending {
@@ -628,7 +634,22 @@ impl Explorer {
                 ),
             );
         }
-        div()
+        #[cfg(target_os = "linux")]
+        if !self.picking() {
+            places = places.child(
+                self.control(
+                    "devices",
+                    Action::Linux(crate::linux::Cmd::Devices),
+                    true,
+                    cx,
+                )
+                .child(glyph(icon!("hard-drive"), 18.).text_color(rgb(c.accent)))
+                .when(!rail, |b| {
+                    b.justify_start().px_2().child(tr("Dispositivos e rede"))
+                }),
+            );
+        }
+        let sidebar = div()
             .flex()
             .flex_col()
             .w(px(self.layout.sidebar))
@@ -639,7 +660,11 @@ impl Explorer {
                 places
                     .child(self.favorites(cx))
                     .child(self.volume_shortcuts(cx)),
-            )
+            );
+        if self.picking() {
+            return sidebar;
+        }
+        sidebar
             .child(
                 self.control(
                     "trash-view",
@@ -715,6 +740,11 @@ impl Explorer {
             .bg(rgb(self.style.window))
             .child(self.appearance_settings(cx))
             .child(row)
+            .map(|view| {
+                #[cfg(target_os = "linux")]
+                let view = view.child(self.linux_settings(cx));
+                view
+            })
     }
     fn appearance_settings(&self, cx: &mut Context<Self>) -> Div {
         bar(40.)
@@ -903,7 +933,7 @@ impl Render for Explorer {
                 MouseButton::Left,
                 cx.listener(|app, _, window, cx| app.end_gesture(window, cx)),
             )
-            .child(self.tabs(cx))
+            .when(!self.picking(), |view| view.child(self.tabs(cx)))
             .child(self.toolbar(cx))
             .when(split, |root| root.child(self.actions(cx)))
             .child(
@@ -990,6 +1020,11 @@ impl Render for Explorer {
             })
             .children(self.activity(cx))
             .children(self.product_panel(cx))
+            .map(|view| {
+                #[cfg(target_os = "linux")]
+                let view = view.when(self.linux.panel, |v| v.child(self.devices_panel(cx)));
+                view
+            })
             .when(self.preview, |root| root.child(self.preview_overlay(cx)))
             .when_some(self.menu.as_ref(), |root, menu| {
                 root.child(self.context_menu(menu, window.viewport_size().height, cx))

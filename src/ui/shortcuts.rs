@@ -40,7 +40,9 @@ impl Explorer {
                             .child(tr("Favoritos")),
                     )
                 })
-                .child(self.tool(label, shape, Action::Favorite(current.clone()), true, cx)),
+                .when(!self.picking(), |row| {
+                    row.child(self.tool(label, shape, Action::Favorite(current.clone()), true, cx))
+                }),
         );
         for (i, path) in self.prefs.favorites.iter().enumerate() {
             let name = path
@@ -64,7 +66,7 @@ impl Explorer {
                 .rounded_md()
                 .when(path == current, |row| row.bg(rgb(c.selected)))
                 .child(self.drop_target(open, path.clone(), cx));
-            if !rail {
+            if !rail && !self.picking() {
                 if i > 0 {
                     row = row.child(
                         div()

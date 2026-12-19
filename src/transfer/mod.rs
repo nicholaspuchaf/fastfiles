@@ -172,7 +172,9 @@ impl Store {
         let dirs = directories::BaseDirs::new()?;
         let base = dirs.state_dir().unwrap_or_else(|| dirs.data_local_dir());
         Some(Self::new(
-            base.join("rustfiles/operations"),
+            crate::profile_dir()
+                .unwrap_or_else(|| base.join("rustfiles"))
+                .join("operations"),
             dirs.data_local_dir().join(if cfg!(windows) {
                 "rustfiles/Trash"
             } else {

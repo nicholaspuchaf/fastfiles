@@ -124,6 +124,8 @@ impl Explorer {
 
     fn detach_tab(&mut self, index: usize, cx: &mut Context<Self>) {
         let options = WindowOptions {
+            #[cfg(target_os = "linux")]
+            app_id: Some("rustfiles".into()),
             window_background: WindowBackgroundAppearance::Blurred,
             ..Default::default()
         };
@@ -298,7 +300,9 @@ impl Explorer {
         let Some(dirs) = directories::BaseDirs::new() else {
             return;
         };
-        let path = dirs.config_dir().join("rustfiles/session.json");
+        let path = rustfiles::profile_dir()
+            .unwrap_or_else(|| dirs.config_dir().join("rustfiles"))
+            .join("session.json");
         if restore {
             if let Some(session) = std::fs::read(&path)
                 .ok()

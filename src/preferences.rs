@@ -8,6 +8,7 @@ use std::{
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    pub silent: bool,
     pub language: rustfiles::locale::Language,
     pub tags: std::collections::HashMap<PathBuf, u32>,
     pub bindings: std::collections::HashMap<String, String>,
@@ -50,7 +51,9 @@ impl ColumnWidths {
 }
 
 fn path() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("rustfiles/preferences.json"))
+    rustfiles::profile_dir()
+        .or_else(|| directories::BaseDirs::new().map(|dirs| dirs.config_dir().join("rustfiles")))
+        .map(|dir| dir.join("preferences.json"))
 }
 
 impl Preferences {
@@ -105,6 +108,7 @@ mod tests {
         let file = root.path().join("config/preferences.json");
         Preferences::default().save(&file).unwrap();
         Preferences {
+            silent: false,
             theme: Theme::Dark,
             language: rustfiles::locale::Language::English,
             tags: Default::default(),
