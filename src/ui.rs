@@ -729,6 +729,9 @@ impl Render for Explorer {
         if self.pages[self.active].selected.is_none() {
             self.preview = false;
         }
+        if !self.preview {
+            self.close_media(cx)
+        }
         let columns = self.columns();
         let c = self.style;
         let page = &self.pages[self.active];
@@ -797,7 +800,7 @@ impl Render for Explorer {
                 )
             })
             .text_color(rgb(c.text))
-            .font_family("Inter")
+            .font_family(if cfg!(windows) { "Segoe UI" } else { "Inter" })
             .text_size(px(LABEL))
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))

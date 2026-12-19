@@ -15,13 +15,16 @@ use crate::operations::{Operation, Stamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 fn private_dir(path: &Path) -> Result<(), String> {
-    fs::DirBuilder::new()
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    builder.mode(0o700);
+    builder
         .recursive(true)
-        .mode(0o700)
         .create(path)
         .map_err(|e| e.to_string())?;
     if !path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
@@ -170,7 +173,11 @@ impl Store {
         let base = dirs.state_dir().unwrap_or_else(|| dirs.data_local_dir());
         Some(Self::new(
             base.join("rustfiles/operations"),
-            dirs.data_local_dir().join("Trash"),
+            dirs.data_local_dir().join(if cfg!(windows) {
+                "rustfiles/Trash"
+            } else {
+                "Trash"
+            }),
         ))
     }
 

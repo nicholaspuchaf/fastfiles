@@ -2,7 +2,46 @@
 
 Explorador de arquivos em Rust com GPUI. O aplicativo usa gpui_platform com Wayland, X11 e font-kit. No Sway, execute em um terminal da sessão gráfica. A abertura de arquivos usa xdg-open.
 
-## Compilar
+## Downloads e verificação
+
+Na [página de releases](https://github.com/nicholaspuchaf/fastfiles/releases), baixe o pacote do seu sistema e o arquivo `SHA256SUMS.txt` da mesma versão. Verifique o pacote antes de extrair.
+
+No Linux x64, na pasta dos downloads, execute
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+Confira se o resultado indica `OK` para `Rustfiles-Linux-x64.tar.gz`. O binário é compilado no Ubuntu 24.04 e usa as bibliotecas gráficas do sistema.
+
+No Windows x64, execute no PowerShell
+
+```powershell
+$arquivo = 'Rustfiles-Windows-x64.zip'
+$hash = (Get-FileHash $arquivo -Algorithm SHA256 -ErrorAction Stop).Hash
+if ((Get-Content SHA256SUMS.txt -ErrorAction Stop) -notcontains "$hash  $arquivo") {
+    throw 'SHA-256 ausente ou diferente. Não extraia o pacote.'
+}
+'OK'
+```
+
+O arquivo de hashes anexado à release cobre os dois pacotes. O arquivo dentro do ZIP verifica o executável extraído.
+
+## Publicar uma versão
+
+O [workflow de release](.github/workflows/release.yml) só começa ao publicar uma release ou pré-release no GitHub. Salvar um rascunho, enviar commits ou tags e abrir um pull request não disparam a compilação. A versão marcada pela tag deve conter o workflow, a ação local, o código e o Cargo.lock correspondentes.
+
+O GitHub Actions executa os testes em Linux e Windows. Após a aprovação das duas suítes, gera os pacotes em paralelo e anexa os dois arquivos e os hashes à release original. Acompanhe o fluxo em Actions. Apenas a etapa de publicação recebe permissão de escrita. Reexecutar o fluxo substitui os anexos de mesmo nome.
+
+## Windows x64 experimental
+
+O pacote de teste fica em `target/Rustfiles-Windows-x64.zip`. Veja [instruções e limitações](docs/WINDOWS.md).
+
+No Windows com Rust MSVC x64, Visual Studio Build Tools para C++ e Windows SDK com fxc.exe, use `cargo build --locked --release`. Para executar os testes específicos, use `cargo test --locked --release --test windows`.
+
+No Linux, `bash tools/windows-release.sh` usa o alvo `x86_64-pc-windows-gnu`, MinGW-w64 e Python 3. O GPUI exige 16 shaders .cso compilados com fxc.exe para a mesma versão de gpui_renderer_d3d11. Configure GPUI_SHADERS_DIR ou coloque os arquivos em `target/wintools/shaders`. A pasta target é local e pode ser removida por cargo clean.
+
+## Compilar no Linux
 
 Consulte o [guia de instalação do GPUI](https://gpui.rs/docs/installation/) para as dependências do Linux. O primeiro build requer acesso ao crates.io.
 
@@ -34,7 +73,22 @@ Use Ctrl+T e Ctrl+W para gerenciar abas, Ctrl+L para editar o caminho, Ctrl+F pa
 | Copiar por arraste | Solte sobre uma pasta, atalho da lateral, aba ou segmento do caminho dentro do Rustfiles. |
 | Mover por arraste | Segure Shift ao soltar. Entre volumes, o motor copia e verifica antes de retirar a origem. |
 
-A grade carrega miniaturas de PNG, JPEG, WebP e GIF em segundo plano. A prévia mostra imagens estáticas ou os primeiros 8 KiB de texto UTF-8, incluindo código. Imagens acima de 16 MiB, dimensões acima de 8192 px por lado, links simbólicos e formatos incompatíveis podem ficar sem prévia. Os limites de memória do decodificador também podem impedir a leitura. O cache em memória guarda até 256 miniaturas e três prévias. O Rustfiles acompanha mudanças por inotify em ciclos de cerca de 220 ms. F5 continua disponível para sistemas de arquivos sem notificações.
+### DirectLook
+
+A grade gera miniaturas de PNG, JPEG, WebP, GIF, SVG, vídeos e da primeira página de PDFs em segundo plano. Abra a prévia com Espaço.
+
+| Formato | Controles e limites |
+| --- | --- |
+| Fotos e SVG | Use a roda ou + e − para aproximar e afastar. Arraste a imagem ampliada. Pressione 0 ou clique na porcentagem para ajustar. Fotos com EXIF podem mostrar câmera, data e exposição. O SVG aceita até 2 MiB e ignora referências a outras imagens. |
+| Slides | S inicia ou para a apresentação. A cada quatro segundos a seleção avança para outra imagem na ordem visível. |
+| PDF | Use Page Up e Page Down ou os botões de página. O zoom funciona como nas fotos. |
+| Vídeo e áudio | Enter inicia ou pausa. Os botões avançam ou recuam 10 segundos e ajustam o volume. A reprodução começa somente sob comando. O vídeo usa até 854 × 480 a 24 quadros por segundo. |
+| Texto | Até 8 KiB de UTF-8. Há realce de sintaxe para linguagens reconhecidas pelo Syntect e formatação básica de Markdown, sem carregar recursos externos. |
+| Fontes | Uma amostra de letras, números e acentos para TTF e OTF compatíveis com fontdue, até 16 MiB. |
+
+Os leitores externos são opcionais e precisam estar no PATH. O Poppler fornece `pdftoppm` e `pdfinfo`. A mídia usa `ffprobe` para duração, `ffmpeg` para vídeo e `ffplay` para som. A falta de um leitor pode limitar a prévia correspondente. No CachyOS os pacotes são `ffmpeg` e `poppler`. A implementação foi testada em Linux. A versão Windows é experimental. A adaptação para macOS continua pendente.
+
+Imagens acima de 16 MiB, dimensões acima de 8192 px por lado, links simbólicos e formatos incompatíveis podem ficar sem prévia. Os limites de memória do decodificador também podem impedir a leitura. O cache em memória guarda até 256 miniaturas e três prévias. O Rustfiles acompanha mudanças por inotify em ciclos de cerca de 220 ms. F5 continua disponível para sistemas de arquivos sem notificações.
 
 Em Configurações, o ícone de camadas alterna Liquid Glass e o de brilhos alterna as animações. O efeito combina reflexos vetoriais, gradientes e transparência. O desfoque depende do compositor. O modo opaco desativa os reflexos e a transparência.
 

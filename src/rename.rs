@@ -5,8 +5,10 @@
 use crate::locale::tr;
 use crate::operations::{exists, Operation};
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
 use std::ffi::OsString;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Default, Debug)]
@@ -157,14 +159,17 @@ fn project(
     find: &str,
     replacement: &str,
 ) -> Result<PathBuf, String> {
-    let name = source.file_name().ok_or(tr("Origem inválida."))?.as_bytes();
+    let name = source
+        .file_name()
+        .ok_or(tr("Origem inválida."))?
+        .as_encoded_bytes();
     let metadata = source
         .symlink_metadata()
         .map_err(|error| error.to_string())?;
     let stem = if metadata.is_dir() {
         name
     } else {
-        source.file_stem().unwrap().as_bytes()
+        source.file_stem().unwrap().as_encoded_bytes()
     };
     let extension = &name[stem.len()..];
     let mut result = Vec::new();
@@ -187,7 +192,17 @@ fn project(
     {
         return Err(tr("O padrão gera um nome inválido.").into());
     }
-    Ok(source.with_file_name(OsString::from_vec(result)))
+    #[cfg(unix)]
+    let name = OsString::from_vec(result);
+    #[cfg(windows)]
+    let name = {
+        let name = String::from_utf8(result).map_err(|_| tr("Nome inválido."))?;
+        if name.contains(['\\', ':']) {
+            return Err(tr("Nome inválido.").into());
+        }
+        name
+    };
+    Ok(source.with_file_name(name))
 }
 
 // A substituição literal trabalha sobre bytes para preservar nomes não UTF-8.

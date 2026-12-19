@@ -21,7 +21,9 @@ fn save<T: Serialize + ?Sized>(file: &Path, value: &T) -> Result<(), String> {
         std::io::Write::write_all(&mut temp, &data)?;
         temp.as_file().sync_all()?;
         temp.persist(file)?;
-        File::open(parent)?.sync_all()
+        #[cfg(unix)]
+        File::open(parent)?.sync_all()?;
+        Ok(())
     };
     write().map_err(|e| {
         crate::localized!(
@@ -113,7 +115,7 @@ impl Journal {
         let key = self.path.file_name().unwrap().to_string_lossy();
         let file = folder.join(format!("{:020}-{key}.json", history.time));
         save(&file, history)?;
-        remove_records(&self.path)?;
+        remove_records(&self.path, self._lock)?;
         // Os registros contêm nomes locais. Limite o espaço e a retenção.
         let mut files = history_files(&folder)?;
         files.sort_unstable();
@@ -124,7 +126,7 @@ impl Journal {
     }
 }
 
-fn remove_records(directory: &Path) -> Result<(), String> {
+fn remove_records(directory: &Path, lock: File) -> Result<(), String> {
     // Não usar remoção recursiva em caminhos lidos do diário.
     for file in ["current.json", "plan.json", "lock"] {
         match fs::remove_file(directory.join(file)) {
@@ -134,6 +136,8 @@ fn remove_records(directory: &Path) -> Result<(), String> {
             _ => {}
         }
     }
+    // O Windows só conclui a remoção do arquivo de lock ao fechar o handle.
+    drop(lock);
     fs::remove_dir(directory).map_err(|e| e.to_string())
 }
 
@@ -208,7 +212,7 @@ impl Store {
             let current: Checkpoint = read(&path)?;
             let plan: Vec<Request> = read(&directory.join("plan.json"))?;
             let Some(step) = plan.get(current.index) else {
-                remove_records(&directory)?;
+                remove_records(&directory, lock)?;
                 continue;
             };
             let operation = current.operation.unwrap_or_else(|| step.operation.clone());
@@ -259,6 +263,6 @@ impl Store {
         let lock = File::open(dir.join("lock")).map_err(|e| e.to_string())?;
         lock.try_lock()
             .map_err(|_| tr("Operação ativa em outra janela."))?;
-        remove_records(dir)
+        remove_records(dir, lock)
     }
 }

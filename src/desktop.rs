@@ -23,13 +23,20 @@ impl Explorer {
     pub(super) fn open_external(&self, path: PathBuf, cx: &mut Context<Self>) {
         self.launch(
             move || {
-                let status = Command::new("xdg-open").arg(path).status().map_err(|err| {
+                let launcher = if cfg!(windows) {
+                    "explorer.exe"
+                } else if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                let status = Command::new(launcher).arg(path).status().map_err(|err| {
                     rustfiles::localized!(
-                        "Falha ao iniciar xdg-open: {err}",
-                        "Could not launch xdg-open: {err}"
+                        "Falha ao iniciar {launcher}: {err}",
+                        "Could not launch {launcher}: {err}"
                     )
                 })?;
-                if status.success() {
+                if status.success() || cfg!(windows) {
                     Ok(())
                 } else {
                     Err(rustfiles::localized!(
@@ -48,6 +55,8 @@ impl Explorer {
                 // TERMINAL é um executável, sem interpolar o caminho em uma linha de shell.
                 let programs = std::env::var_os("TERMINAL").into_iter().chain(
                     [
+                        #[cfg(windows)]
+                        "wt.exe",
                         "xdg-terminal-exec",
                         "foot",
                         "kitty",

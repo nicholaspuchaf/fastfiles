@@ -15,10 +15,12 @@ fn copy_undo_redo_recovers_exact_bytes() {
     let b = dir.path().join("b # ç");
     fs::write(&a, "original").unwrap();
     let copy = run(&store, vec![Operation::Copy(a.clone(), b.clone()).into()]);
+    // A lixeira registra o diretório canônico, que no Windows inclui o prefixo de caminho longo.
+    let original = b.canonicalize().unwrap();
     fs::write(a, "later").unwrap();
     let undo = run(&store, copy.inverse);
     assert!(!b.exists());
-    assert_eq!(store.trash.list().unwrap()[0].original, b);
+    assert_eq!(store.trash.list().unwrap()[0].original, original);
     let redo = run(&store, undo.inverse);
     assert_eq!(fs::read(&b).unwrap(), b"original");
     assert!(store.trash.list().unwrap().is_empty());

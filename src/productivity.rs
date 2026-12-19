@@ -321,6 +321,7 @@ impl Explorer {
     }
 }
 fn git_status(path: PathBuf) -> Result<HashMap<PathBuf, String>, String> {
+    #[cfg(unix)]
     use std::os::unix::ffi::OsStrExt;
     let out = Process::new("git")
         .current_dir(&path)
@@ -349,6 +350,9 @@ fn git_status(path: PathBuf) -> Result<HashMap<PathBuf, String>, String> {
     }
     let mut map = HashMap::new();
     for entry in out.stdout.split(|&b| b == 0).filter(|s| s.len() > 3) {
+        #[cfg(windows)]
+        let item = root.join(std::str::from_utf8(&entry[3..]).map_err(|e| e.to_string())?);
+        #[cfg(unix)]
         let item = root.join(std::ffi::OsStr::from_bytes(&entry[3..]));
         let status = String::from_utf8_lossy(&entry[..2]).trim().to_string();
         for parent in item.ancestors().take_while(|p| *p != path) {

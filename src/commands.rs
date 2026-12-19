@@ -21,6 +21,7 @@ pub(super) fn item_count(count: usize) -> String {
 fn destination(folder: &Path, name: &str) -> Result<PathBuf, String> {
     let path = Path::new(name);
     if !matches!(path.components().next(), Some(Component::Normal(_)))
+        || (cfg!(windows) && name.contains(['\\', ':']))
         || name.contains(['/', '\0', '\n', '\r'])
     {
         return Err(tr("Digite um nome válido, sem barras.").into());

@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Write};
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,11 +64,20 @@ impl Trash {
             .remove(b'-')
             .remove(b'_')
             .remove(b'~');
-        let encoded = percent_encode(original.as_os_str().as_bytes(), SAFE);
+        #[cfg(windows)]
+        if original.to_str().is_none() {
+            return Err(tr("Nome inválido.").into());
+        }
+        let encoded = percent_encode(original.as_os_str().as_encoded_bytes(), SAFE);
         let body = format!("[Trash Info]\nPath={encoded}\nDeletionDate={deleted}\n");
         for suffix in 0..10_000 {
             // Reserve espaço para o sufixo e a extensão do arquivo de metadados.
-            let mut key = OsString::from_vec(name.as_bytes()[..name.len().min(230)].to_vec());
+            #[cfg(windows)]
+            let mut key =
+                OsString::from(name.to_string_lossy().chars().take(110).collect::<String>());
+            #[cfg(unix)]
+            let mut key =
+                OsString::from_vec(name.as_encoded_bytes()[..name.len().min(230)].to_vec());
             if suffix != 0 {
                 key.push(format!(".{suffix}"));
             }
@@ -112,10 +122,18 @@ impl Trash {
             .find(|p| p.0 == "Path")
             .ok_or(tr("Falta o caminho original."))?
             .1;
+        #[cfg(windows)]
+        let original = PathBuf::from(
+            percent_decode_str(location)
+                .decode_utf8()
+                .map_err(|_| tr("Nome inválido."))?
+                .as_ref(),
+        );
+        #[cfg(unix)]
         let original = PathBuf::from(OsString::from_vec(percent_decode_str(location).collect()));
         if !original.is_absolute()
             || original.file_name().is_none()
-            || original.as_os_str().as_bytes().contains(&0)
+            || original.as_os_str().as_encoded_bytes().contains(&0)
             || original.components().any(|c| c == Component::ParentDir)
             || original.starts_with(&self.root)
         {

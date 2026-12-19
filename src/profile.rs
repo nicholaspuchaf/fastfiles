@@ -1,11 +1,13 @@
 // Cenário da janela real. Cada amostra termina no callback de quadro seguinte
 // do GPUI. Isso inclui a cadência do compositor, sem alegar medir o scanout.
 use super::*;
+#[cfg(unix)]
 use rustix::time::{clock_gettime, ClockId};
 use std::time::Instant;
 
 const FRAMES: usize = 120;
 
+#[cfg(unix)]
 fn cpu_seconds() -> f64 {
     let time = clock_gettime(ClockId::ProcessCPUTime);
     time.tv_sec as f64 + time.tv_nsec as f64 / 1e9
@@ -125,4 +127,28 @@ impl Profile {
         })
         .detach();
     }
+}
+
+#[cfg(windows)]
+fn cpu_seconds() -> f64 {
+    use windows_sys::Win32::{
+        Foundation::FILETIME,
+        System::Threading::{GetCurrentProcess, GetProcessTimes},
+    };
+    let [mut start, mut end, mut kernel, mut user] = [FILETIME::default(); 4];
+    // SAFETY: os quatro buffers são distintos e vivem durante a chamada.
+    if unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut start,
+            &mut end,
+            &mut kernel,
+            &mut user,
+        )
+    } == 0
+    {
+        return f64::NAN;
+    }
+    let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+    (ticks(kernel) + ticks(user)) as f64 / 1e7
 }

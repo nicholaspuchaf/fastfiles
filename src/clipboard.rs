@@ -179,7 +179,7 @@ impl Explorer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::{decode, encode};
     use std::{os::unix::ffi::OsStringExt, path::PathBuf};

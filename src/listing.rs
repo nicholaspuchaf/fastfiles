@@ -161,10 +161,25 @@ impl Request {
                     continue;
                 }
                 let path = item.path();
+                #[cfg(unix)]
+                let metadata = fs::metadata(&path).or_else(|_| item.metadata()).ok();
+                // FindFirstFile já fornece os metadados, sem reabrir cada arquivo.
+                #[cfg(windows)]
+                let metadata = item.metadata().ok();
                 if self.recursive && item.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    #[cfg(windows)]
+                    {
+                        use std::os::windows::fs::MetadataExt;
+                        if metadata
+                            .as_ref()
+                            .is_some_and(|m| m.file_attributes() & 0x400 == 0)
+                        {
+                            folders.push(path.clone());
+                        }
+                    }
+                    #[cfg(unix)]
                     folders.push(path.clone());
                 }
-                let metadata = fs::metadata(&path).or_else(|_| item.metadata()).ok();
                 entries.push(Entry {
                     name: item.file_name().to_string_lossy().into_owned(),
                     path,
@@ -237,6 +252,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
     fn recursive_filter_handles_size_date_extension_and_cycles() {
         use crate::order::{visible, SortKey};
         use std::os::unix::fs::symlink;

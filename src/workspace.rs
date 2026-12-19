@@ -320,9 +320,11 @@ impl Explorer {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::{SavedPage, Session};
 
     #[test]
+    #[cfg(unix)]
     fn session_preserves_paths_and_split() {
         use std::os::unix::ffi::OsStringExt;
         let folder = tempfile::tempdir().unwrap();

@@ -14,6 +14,7 @@ pub enum Language {
 
 static ENGLISH: AtomicBool = AtomicBool::new(false);
 
+#[cfg(any(not(windows), test))]
 fn detect(mut read: impl FnMut(&str) -> Option<String>) -> Language {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
@@ -35,6 +36,17 @@ fn detect(mut read: impl FnMut(&str) -> Option<String>) -> Language {
 impl Language {
     pub fn apply(self) {
         let language = if self == Self::System {
+            #[cfg(windows)]
+            {
+                // SAFETY: sem argumentos. O campo primário identifica todas as variantes do português.
+                let id = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
+                if id & 0x3ff == 0x16 {
+                    Language::Portuguese
+                } else {
+                    Language::English
+                }
+            }
+            #[cfg(not(windows))]
             detect(|name| std::env::var(name).ok())
         } else {
             self
@@ -254,6 +266,16 @@ fn english_label(key: &str) -> &str {
         "Preparando" => "Preparing",
         "Propriedades" => "Properties",
         "Prévia" => "Preview",
+        "PDF indisponível · verifique o Poppler" => "PDF unavailable · check Poppler",
+        "Mídia indisponível · verifique FFmpeg e FFprobe" => {
+            "Media unavailable · check FFmpeg and FFprobe"
+        }
+        "Falha na reprodução · verifique FFmpeg e FFplay" => {
+            "Playback failed · check FFmpeg and FFplay"
+        }
+        "Parar slides" => "Stop slideshow",
+        "Apresentação" => "Slideshow",
+        "Reproduzir" => "Play",
         "Prévia indisponível" => "Preview unavailable",
         "Prévia · Espaço" => "Preview · Space",
         "Quatro operações ativas. Aguarde uma concluir." => {

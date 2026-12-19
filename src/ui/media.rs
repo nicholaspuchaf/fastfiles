@@ -1,4 +1,9 @@
+mod controls;
+mod documents;
+mod player;
+mod rich;
 use super::*;
+pub(crate) use controls::Control;
 use image::{Frame, ImageFormat, ImageReader, Limits};
 use rustfiles::listing::Entry;
 use rustfiles::locale::tr;
@@ -6,7 +11,6 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::OpenOptions,
     io::{Cursor, Read},
-    os::unix::fs::OpenOptionsExt,
     path::Path,
     sync::Arc,
     time::SystemTime,
@@ -22,6 +26,7 @@ struct Key {
     modified: Option<SystemTime>,
     size: u64,
     preview: bool,
+    page: u32,
 }
 
 impl Key {
@@ -30,6 +35,7 @@ impl Key {
             path: entry.path.clone(),
             modified: entry.modified,
             size: entry.size,
+            page: 1,
             preview,
         }
     }
@@ -38,12 +44,18 @@ impl Key {
 #[derive(Clone)]
 enum Content {
     Picture(Arc<RenderImage>),
+    Pdf(Arc<RenderImage>, u32),
+    Photo(Arc<RenderImage>, String),
+    Clip(player::Clip),
+    Rich(Arc<rich::Document>),
+    Missing(&'static str),
     Text(SharedString),
     Unavailable,
 }
 
 #[derive(Default)]
 pub(crate) struct Media {
+    direct: controls::Direct,
     cache: HashMap<Key, Content>,
     thumbnails: VecDeque<Key>,
     previews: VecDeque<Key>,
@@ -66,9 +78,13 @@ impl Media {
         self.cache.insert(key, content);
         if queue.len() > capacity {
             let oldest = queue.pop_front()?;
-            if let Some(Content::Picture(image)) = self.cache.remove(&oldest) {
-                return Some(image);
-            }
+            return match self.cache.remove(&oldest)? {
+                Content::Picture(image) | Content::Photo(image, _) | Content::Pdf(image, _) => {
+                    Some(image)
+                }
+                Content::Clip(clip) => clip.poster,
+                _ => None,
+            };
         }
         None
     }
@@ -91,33 +107,102 @@ fn decode(bytes: Vec<u8>, format: ImageFormat, side: u32) -> Option<Content> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     reader.limits(limits);
     let image = reader.decode().ok()?;
-    let mut pixels = if image.width().max(image.height()) > side {
+    let pixels = if image.width().max(image.height()) > side {
         image.thumbnail(side, side).into_rgba8()
     } else {
         image.into_rgba8()
     };
+    Some(picture(pixels))
+}
+fn picture(mut pixels: image::RgbaImage) -> Content {
     // O GPUI recebe os canais na ordem BGRA.
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
     let frame = Frame::new(pixels);
-    Some(Content::Picture(Arc::new(RenderImage::new(vec![frame]))))
+    Content::Picture(Arc::new(RenderImage::new(vec![frame])))
 }
 
-fn read_content(key: &Key) -> Option<Content> {
-    // Mesmo se o arquivo virar um link ou FIFO após a listagem, não seguimos nem bloqueamos.
-    use rustix::fs::OFlags;
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32)
-        .open(&key.path)
-        .ok()?;
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+fn is_image(path: &Path) -> bool {
+    image_format(path).is_some() || extension(path) == "svg"
+}
+fn has_thumbnail(entry: &Entry) -> bool {
+    if entry.is_dir {
+        return false;
+    }
+    let ext = extension(&entry.path);
+    ext == "pdf" || player::video(&ext) || (entry.size <= IMAGE_BYTES && is_image(&entry.path))
+}
+
+fn open_regular(key: &Key) -> Option<std::fs::File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use rustix::fs::OFlags;
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags((OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
+    let file = opts.open(&key.path).ok()?;
     let metadata = file.metadata().ok()?;
     if !metadata.is_file() || metadata.len() != key.size || metadata.modified().ok() != key.modified
     {
         return None;
     }
+    Some(file)
+}
+
+// Uma falha de parser em um arquivo não deve prender a fila das outras prévias.
+fn read_content(key: &Key) -> Option<Content> {
+    std::panic::catch_unwind(|| load_content(key))
+        .ok()
+        .flatten()
+}
+
+fn load_content(key: &Key) -> Option<Content> {
+    let file = open_regular(key)?;
+    let ext = extension(&key.path);
+    let side = if key.preview { 1600 } else { 160 };
     let mut bytes = Vec::new();
+    match ext.as_str() {
+        "pdf" => {
+            return documents::pdf(&file, key).or(Some(Content::Missing(
+                "PDF indisponível · verifique o Poppler",
+            )))
+        }
+        "svg" | "ttf" | "otf" => {
+            let limit = if ext == "svg" { 2 << 20 } else { IMAGE_BYTES };
+            if key.size > limit {
+                return None;
+            }
+            file.take(limit + 1).read_to_end(&mut bytes).ok()?;
+            if bytes.len() as u64 > limit {
+                return None;
+            }
+            return if ext == "svg" {
+                documents::svg(&bytes, side)
+            } else {
+                documents::font(bytes)
+            };
+        }
+        _ if player::supports(&ext) => {
+            return player::inspect(&file, key, &ext).or(Some(Content::Missing(
+                "Mídia indisponível · verifique FFmpeg e FFprobe",
+            )))
+        }
+        _ => {}
+    }
     if let Some(format) = image_format(&key.path) {
         if key.size > IMAGE_BYTES {
             return None;
@@ -126,7 +211,20 @@ fn read_content(key: &Key) -> Option<Content> {
         if bytes.len() as u64 > IMAGE_BYTES {
             return None;
         }
-        return decode(bytes, format, if key.preview { 1280 } else { 160 });
+        let exif = if key.preview
+            && matches!(
+                format,
+                ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Png
+            ) {
+            documents::exif(&bytes)
+        } else {
+            String::new()
+        };
+        let content = decode(bytes, format, side)?;
+        return match content {
+            Content::Picture(image) if !exif.is_empty() => Some(Content::Photo(image, exif)),
+            other => Some(other),
+        };
     }
     if !key.preview {
         return None;
@@ -152,6 +250,9 @@ fn read_content(key: &Key) -> Option<Content> {
     } else {
         text.to_owned()
     };
+    if let Some(doc) = rich::parse(&text, &ext) {
+        return Some(Content::Rich(Arc::new(doc)));
+    }
     Some(Content::Text(text.into()))
 }
 
@@ -192,7 +293,7 @@ impl Explorer {
         entry: &Entry,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if entry.is_dir || entry.size > IMAGE_BYTES || image_format(&entry.path).is_none() {
+        if !has_thumbnail(entry) {
             return None;
         }
         // Uma janela enorme não deve desalojar e recarregar as mesmas imagens a cada quadro.
@@ -234,10 +335,13 @@ impl Explorer {
         let Some(entry) = self.preview_entry().cloned() else {
             return panel.child(tr("Selecione um arquivo")).into_any_element();
         };
+        let mut key = Key::new(&entry, true);
+        self.sync_preview(&key, cx);
+        key.page = self.media.direct.page;
         let data = if entry.is_dir {
             Some(Content::Unavailable)
         } else {
-            self.request_media(Key::new(&entry, true), cx)
+            self.request_media(key, cx)
         };
         let body = div()
             .flex_1()
@@ -245,13 +349,14 @@ impl Explorer {
             .min_w_0()
             .text_color(rgb(self.style.secondary));
         let content = match data {
-            Some(Content::Picture(image)) => body.relative().child(
-                img(image)
-                    .absolute()
-                    .inset_0()
-                    .size_full()
-                    .object_fit(ObjectFit::Contain),
-            ),
+            Some(Content::Picture(image)) => self.canvas(image, None, is_image(&entry.path), cx),
+            Some(Content::Photo(image, info)) => self
+                .canvas(image, None, true, cx)
+                .child(div().text_xs().truncate().child(info)),
+            Some(Content::Pdf(image, pages)) => self.canvas(image, Some(pages), false, cx),
+            Some(Content::Clip(clip)) => self.clip_view(clip, cx),
+            Some(Content::Rich(doc)) => body.child(doc.view()),
+            Some(Content::Missing(reason)) => body.child(tr(reason)),
             Some(Content::Text(text)) => body.child(
                 div()
                     .id("preview-text")
@@ -276,14 +381,14 @@ impl Explorer {
             .iter()
             .take(64)
             .map(|&index| &entries[index])
-            .filter(|entry| !entry.is_dir && image_format(&entry.path).is_some())
+            .filter(|entry| has_thumbnail(entry))
             .map(|entry| Key::new(entry, false))
             .collect::<Vec<_>>();
         if let Some(entry) = self.preview_entry().filter(|entry| !entry.is_dir) {
             if self.preview {
                 keys.push(Key::new(entry, true));
             }
-            if image_format(&entry.path).is_some() {
+            if has_thumbnail(entry) {
                 keys.push(Key::new(entry, false));
             }
         }
@@ -306,6 +411,7 @@ mod tests {
             path: path.to_path_buf(),
             modified: metadata.modified().ok(),
             size: metadata.len(),
+            page: 1,
             preview: true,
         }
     }
@@ -338,9 +444,12 @@ mod tests {
             panic!("expected text");
         };
         assert_eq!(&*text, format!("{prefix}\n…"));
-        let link = temp.path().join("link");
-        std::os::unix::fs::symlink(&path, &link).unwrap();
-        assert!(read_content(&key(&link)).is_none());
+        #[cfg(unix)]
+        {
+            let link = temp.path().join("link");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(read_content(&key(&link)).is_none());
+        }
         std::fs::write(&path, b"abc\0").unwrap();
         assert!(read_content(&key(&path)).is_none());
         assert!(read_content(&request).is_none());
@@ -355,11 +464,137 @@ mod tests {
                     path: i.to_string().into(),
                     modified: None,
                     size: 0,
+                    page: 1,
                     preview,
                 };
                 media.insert(key, Content::Unavailable);
             }
         }
         assert_eq!(media.cache.len(), THUMBNAILS + 3);
+    }
+    #[test]
+    fn svg_and_damaged_files_are_isolated() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("image.SVG");
+        std::fs::write(&path,r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>"#).unwrap();
+        let mut request = key(&path);
+        request.preview = false;
+        let Some(Content::Picture(image)) = read_content(&request) else {
+            panic!("no SVG")
+        };
+        assert_eq!(image.as_bytes(0).unwrap().len(), 160 * 80 * 4);
+        for name in ["bad.svg", "bad.ttf", "bad.png"] {
+            let path = folder.path().join(name);
+            std::fs::write(&path, "corrupt").unwrap();
+            assert!(read_content(&key(&path)).is_none());
+        }
+        assert!(super::documents::run(
+            &std::fs::File::open(path).unwrap(),
+            &mut std::process::Command::new("rustfiles-no-such-decoder"),
+            1024
+        )
+        .is_none());
+    }
+
+    fn installed(name: &str) -> bool {
+        std::process::Command::new(name)
+            .arg("-version")
+            .output()
+            .is_ok()
+    }
+
+    #[test]
+    fn video_thumbnail_and_stream() {
+        if !installed("ffmpeg") || !installed("ffprobe") {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("clip.mp4");
+        assert!(std::process::Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24",
+                "-t",
+                "1",
+                "-c:v",
+                "mpeg4"
+            ])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let mut request = key(&path);
+        request.preview = false;
+        assert!(matches!(read_content(&request), Some(Content::Picture(_))));
+        request.preview = true;
+        let Some(Content::Clip(clip)) = read_content(&request) else {
+            panic!("no video")
+        };
+        assert!(clip.video && !clip.audio);
+        let mut play = super::player::Playback::start(&request, &clip, 0., 0).unwrap();
+        while play.frame().is_none() {
+            assert!(!play.failed() && play.position() < 5.);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn pdf_pages_and_thumbnail() {
+        if !installed("pdftoppm") || !installed("pdfinfo") {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("pages.pdf");
+        std::fs::write(&path, include_bytes!("media/test-pages.pdf")).unwrap();
+        let mut request = key(&path);
+        request.preview = false;
+        assert!(matches!(read_content(&request), Some(Content::Picture(_))));
+        request.preview = true;
+        let Some(Content::Pdf(first, 2)) = read_content(&request) else {
+            panic!("no first page")
+        };
+        request.page = 2;
+        let Some(Content::Pdf(second, 2)) = read_content(&request) else {
+            panic!("no second page")
+        };
+        assert_ne!(
+            first.as_bytes(0).unwrap().len(),
+            second.as_bytes(0).unwrap().len()
+        );
+    }
+
+    #[test]
+    fn audio_probe_and_playback_with_dummy_device() {
+        if !["ffmpeg", "ffprobe", "ffplay"].into_iter().all(installed) {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("audio.wav");
+        assert!(std::process::Command::new("ffmpeg")
+            .args([
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=420:duration=2"
+            ])
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let request = key(&path);
+        let Some(Content::Clip(clip)) = read_content(&request) else {
+            panic!("no audio")
+        };
+        assert!(clip.audio && !clip.video);
+        let mut play = super::player::Playback::start(&request, &clip, 0.5, 40).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert!(!play.failed());
+        assert!(play.position() > 0.5);
     }
 }

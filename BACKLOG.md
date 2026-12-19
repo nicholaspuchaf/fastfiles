@@ -159,7 +159,14 @@ Usar diretórios temporários e arquivos descartáveis. Antes e depois de cada t
 
 - [ ] **Completar abas arrastáveis e janelas independentes**. Reordenar, destacar, reunir e reabrir abas fechadas mantendo histórico e rolagem.
 - [ ] **Completar testes de dois painéis** com divisor ajustável e foco independente. Copiar entre painéis, inverter lados e fechar um deles durante uma leitura.
-- [ ] **Estender a prévia rápida com Espaço** a áudio, vídeo, PDF e compactados. Já há imagens estáticas e texto UTF-8, incluindo código.
+- [x] **DirectLook de áudio e vídeo** com controles, miniatura de vídeo e reprodução no GPUI. Testar sincronização em vídeos longos e saída em equipamentos de áudio reais antes da distribuição.
+- [x] **PDF** com miniatura, paginação e zoom. Testes com duas páginas de proporções distintas.
+- [x] **Imagens e fontes** com zoom, arraste, slides, SVG, EXIF e amostra tipográfica. Teste GPUI de atalhos, avanço automático e fechamento.
+- [x] **Texto** com destaque de sintaxe e Markdown básico. Testar Unicode e preservação do código.
+- [x] **Windows x64 experimental**. Compilação cruzada com shaders Direct3D 11, monitoramento de pastas, unidades, idioma do sistema, lixeira interna e cópia com verificação. Testes de cópia, conflito e restauração executados pelo Wine.
+- [ ] **Windows nativo**. Validar janela, atalhos, DPI, áudio e prévias em máquina real. Integrar clipboard de arquivos e lixeira do sistema. Testar transferências entre volumes e preservação de metadados NTFS.
+- [ ] **Portabilidade**. Validar em Windows e macOS a descoberta dos leitores opcionais, caminhos Unicode, ausência de ferramentas e encerramento dos processos. Adaptar monitoramento, lixeira, volumes e demais APIs específicas do Linux.
+- [ ] **Estender a prévia rápida com Espaço** a arquivos compactados.
 - [ ] **Implementar painel lateral de prévia**. Já existe cache limitado de imagens. Validar invalidação após alteração externa e arquivos corrompidos ou muito grandes.
 - [ ] **Implementar navegação em ZIP, 7z, RAR, tar, tar.zst e ISO**. Documentar leitura, extração, edição e senha por formato. Testar arquivo criptografado, senha incorreta e formato somente leitura.
 - [ ] **Implementar extração segura**. Testar caminhos absolutos, segmentos ascendentes, links externos e expansão excessiva. Garantir que nenhum arquivo saia do destino escolhido.

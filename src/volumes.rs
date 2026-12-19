@@ -1,7 +1,12 @@
+#[cfg(unix)]
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::ffi::OsStringExt;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+use std::path::PathBuf;
 
 #[derive(Debug, PartialEq)]
 pub struct Volume {
@@ -10,12 +15,14 @@ pub struct Volume {
     pub removable: bool,
 }
 
+#[cfg(unix)]
 pub fn mounted() -> std::io::Result<Vec<Volume>> {
     let mounts = fs::read("/proc/self/mountinfo")?;
     Ok(parse_mounts(&mounts))
 }
 
 // O kernel representa espaços e outros caracteres como sequências octais.
+#[cfg(unix)]
 fn mount_path(bytes: &[u8]) -> PathBuf {
     let mut path = Vec::with_capacity(bytes.len());
     let mut rest = bytes;
@@ -31,6 +38,7 @@ fn mount_path(bytes: &[u8]) -> PathBuf {
     OsString::from_vec(path).into()
 }
 
+#[cfg(unix)]
 fn parse_mounts(bytes: &[u8]) -> Vec<Volume> {
     let mut volumes: Vec<_> = bytes
         .split(|&b| b == b'\n')
@@ -41,6 +49,7 @@ fn parse_mounts(bytes: &[u8]) -> Vec<Volume> {
     volumes
 }
 
+#[cfg(unix)]
 fn parse_volume(line: &[u8]) -> Option<Volume> {
     let mut fields = line.split(|&byte| byte == b' ');
     let device_number = std::str::from_utf8(fields.nth(2)?).ok()?;
@@ -70,6 +79,7 @@ fn parse_volume(line: &[u8]) -> Option<Volume> {
     })
 }
 
+#[cfg(unix)]
 fn is_removable(device_number: &str) -> bool {
     let Ok(node) = fs::canonicalize(Path::new("/sys/dev/block").join(device_number)) else {
         return false;
@@ -86,6 +96,7 @@ fn is_removable(device_number: &str) -> bool {
         .any(|dir| fs::read_to_string(dir.join("removable")).is_ok_and(|flag| flag.trim() == "1"))
 }
 
+#[cfg(unix)]
 #[cfg(test)]
 mod tests {
     use super::{mount_path, parse_mounts};
@@ -103,4 +114,25 @@ mod tests {
         assert_eq!(volumes[1].name, "USB Drive (sdb1)");
         assert_eq!(mount_path(br"/a\134b"), Path::new("/a\\b"));
     }
+}
+
+#[cfg(windows)]
+pub fn mounted() -> std::io::Result<Vec<Volume>> {
+    use windows_sys::Win32::Storage::FileSystem::GetLogicalDrives;
+    // SAFETY: GetLogicalDrives não recebe ponteiros.
+    let mask = unsafe { GetLogicalDrives() };
+    if mask == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok((0..26)
+        .filter(|n| mask & (1 << n) != 0)
+        .map(|n| {
+            let name = format!("{}:", char::from(b'A' + n));
+            Volume {
+                path: PathBuf::from(format!("{name}\\")),
+                name,
+                removable: false,
+            }
+        })
+        .collect())
 }

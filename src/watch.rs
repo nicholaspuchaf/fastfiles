@@ -1,16 +1,21 @@
 use super::*;
 use rustfiles::listing::Listing;
+#[cfg(target_os = "linux")]
 use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
 use std::collections::HashMap;
+#[cfg(target_os = "linux")]
 use std::mem::MaybeUninit;
+#[cfg(target_os = "linux")]
 use std::os::fd::OwnedFd;
 use std::time::Instant;
 
+#[cfg(target_os = "linux")]
 struct Watcher {
     fd: OwnedFd,
     watches: HashMap<PathBuf, i32>,
 }
 
+#[cfg(target_os = "linux")]
 impl Watcher {
     fn new() -> rustix::io::Result<Self> {
         Ok(Self {
@@ -241,6 +246,7 @@ impl Explorer {
     }
 }
 
+#[cfg(target_os = "linux")]
 #[cfg(test)]
 mod tests {
     use super::{HashSet, Listing, Page, Watcher};
@@ -329,5 +335,27 @@ mod tests {
         assert_eq!(page.selection, HashSet::from([kept.clone()]));
         assert_eq!(page.selected.as_ref(), Some(&kept));
         assert_eq!(page.anchor.as_ref(), Some(&kept));
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+struct Watcher(HashMap<PathBuf, Option<std::time::SystemTime>>);
+#[cfg(not(target_os = "linux"))]
+impl Watcher {
+    fn new() -> std::io::Result<Self> {
+        Ok(Self(HashMap::new()))
+    }
+    fn changes(&mut self, paths: &HashSet<PathBuf>) -> HashSet<PathBuf> {
+        self.0.retain(|p, _| paths.contains(p));
+        paths
+            .iter()
+            .filter(|p| {
+                let modified = std::fs::metadata(p).and_then(|m| m.modified()).ok();
+                self.0
+                    .insert((*p).clone(), modified)
+                    .is_some_and(|last| last != modified)
+            })
+            .cloned()
+            .collect()
     }
 }

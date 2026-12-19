@@ -1,0 +1,29 @@
+name: Preparar Rustfiles
+description: Configura Rust estável e as dependências nativas do GPUI
+runs:
+  using: composite
+  steps:
+    - name: Instalar dependências do Linux
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          build-essential pkg-config libfontconfig1-dev libfreetype6-dev \
+          libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev \
+          libxcb1-dev libx11-xcb-dev libvulkan-dev libvulkan1 mesa-vulkan-drivers
+    - name: Localizar compilador de shaders do Windows SDK
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $sdk = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
+        $fxc = Get-ChildItem "$sdk\*\x64\fxc.exe" -File |
+          Sort-Object FullName -Descending | Select-Object -First 1
+        if (!$fxc) { throw "fxc.exe ausente no Windows SDK" }
+        "GPUI_FXC_PATH=$($fxc.FullName)" >> $env:GITHUB_ENV
+    - name: Configurar Rust
+      shell: bash
+      run: |
+        rustup toolchain install stable --profile minimal --no-self-update
+        rustup override set stable
+        rustc -Vv

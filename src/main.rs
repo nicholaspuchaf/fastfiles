@@ -1,3 +1,4 @@
+#![cfg_attr(all(windows, not(test)), windows_subsystem = "windows")]
 mod clipboard;
 mod commands;
 mod desktop;
@@ -86,6 +87,7 @@ enum Field {
 
 #[derive(Clone)]
 enum Action {
+    Direct(ui::media::Control),
     Language(rustfiles::locale::Language),
     Jobs(transfers::Command),
     Product(productivity::Command),
@@ -189,6 +191,7 @@ impl Explorer {
                 }
             }
         }
+        #[cfg(unix)]
         places.push(("Sistema".into(), "/".into()));
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
@@ -332,6 +335,7 @@ impl Explorer {
     fn dispatch(&mut self, action: Action, cx: &mut Context<Self>) {
         self.menu = None;
         match action {
+            Action::Direct(cmd) => return self.direct(cmd, cx),
             Action::Jobs(cmd) => return self.job_command(cmd, cx),
             Action::Product(cmd) => return self.product_command(cmd, cx),
             _ => {}
@@ -531,7 +535,9 @@ impl Explorer {
         if self.preview {
             if matches!(key, "space" | "escape") {
                 self.dispatch(Action::Preview, cx);
-            } else if matches!(key, "left" | "right") && self.move_cursor(key, false) {
+            } else if !matches!(key, "left" | "right") {
+                self.direct_key(key, cx);
+            } else if self.move_cursor(key, false) {
                 cx.notify();
             }
             return;

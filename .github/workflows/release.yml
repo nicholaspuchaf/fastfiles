@@ -1,0 +1,103 @@
+name: Publicar Rustfiles
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Testes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Testar interface, arquivos e mídia no Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends ffmpeg poppler-utils
+          python3 -m unittest discover -s tools -p 'test_*.py'
+          cargo test --locked --release --features screenshot -- --include-ignored
+      - name: Testar no Windows com MSVC
+        if: runner.os == 'Windows'
+        run: cargo test --locked --release -- --include-ignored
+
+  build:
+    name: Pacote (${{ matrix.os }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Compilar versão otimizada
+        run: cargo build --locked --release --bin rustfiles
+      - name: Empacotar Linux x64
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist package
+          install -m 755 target/release/rustfiles package/rustfiles
+          cp README.md package/
+          cp assets/lucide/LICENSE package/LICENSE-lucide.txt
+          tar -czf dist/Rustfiles-Linux-x64.tar.gz -C package .
+      - name: Empacotar Windows x64
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist, package
+          Copy-Item target/release/rustfiles.exe package/
+          Copy-Item docs/WINDOWS.md package/LEIA-ME.txt
+          Copy-Item assets/lucide/LICENSE package/LICENSE-lucide.txt
+          Get-FileHash package/rustfiles.exe -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  rustfiles.exe" } |
+            Set-Content package/SHA256SUMS.txt -Encoding ascii
+          Compress-Archive -Path package/* -DestinationPath dist/Rustfiles-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Anexar pacotes e SHA-256 à release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - name: Gerar e conferir hashes dos downloads
+        working-directory: dist
+        run: |
+          sha256sum Rustfiles-Linux-x64.tar.gz Rustfiles-Windows-x64.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publicar na release de origem
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$TAG" Rustfiles-Linux-x64.tar.gz Rustfiles-Windows-x64.zip SHA256SUMS.txt --clobber

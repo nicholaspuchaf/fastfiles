@@ -1,5 +1,6 @@
 use super::*;
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Weak};
 
@@ -17,7 +18,9 @@ pub struct Size {
 
 fn measure(root: PathBuf, lifetime: Weak<()>) -> Option<Size> {
     // Montagens bind podem expor uma mesma pasta dentro dela própria.
+    #[cfg(unix)]
     let mut visited = HashSet::new();
+    #[cfg(unix)]
     if let Ok(metadata) = fs::metadata(&root) {
         visited.insert((metadata.dev(), metadata.ino()));
     }
@@ -44,7 +47,14 @@ fn measure(root: PathBuf, lifetime: Weak<()>) -> Option<Size> {
                 size.errors += 1;
                 continue;
             };
-            if metadata.is_dir() && visited.insert((metadata.dev(), metadata.ino())) {
+            #[cfg(unix)]
+            let descend = metadata.is_dir() && visited.insert((metadata.dev(), metadata.ino()));
+            #[cfg(windows)]
+            let descend = {
+                use std::os::windows::fs::MetadataExt;
+                metadata.is_dir() && metadata.file_attributes() & 0x400 == 0
+            };
+            if descend {
                 folders.push(child.path());
             } else if metadata.is_file() {
                 size.bytes = size.bytes.saturating_add(metadata.len());
@@ -105,7 +115,7 @@ impl Explorer {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::measure;
     use std::{fs, os::unix::fs::symlink, sync::Arc};

@@ -4,18 +4,32 @@
 //! rename com NOREPLACE garantem que um concorrente nunca será sobrescrito.
 //! O caminho de origem é sempre tratado como item, inclusive se for um link.
 
+#[cfg(unix)]
 mod snapshot;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as transfer;
+#[cfg(windows)]
+pub use windows::Stamp;
+#[cfg(windows)]
+use windows::{rename, sync_parent};
+#[cfg(unix)]
 mod staging;
 use crate::locale::tr;
+#[cfg(unix)]
 pub use snapshot::Stamp;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests;
+#[cfg(unix)]
 mod transfer;
 
+#[cfg(unix)]
 use rustix::fs::{renameat_with, RenameFlags, CWD};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -104,7 +118,9 @@ impl Operation {
             Self::Rename(source, target) | Self::Move(source, target) => {
                 let moving = matches!(self, Self::Move(..));
                 let original = Stamp::read(source)?;
+                #[cfg(unix)]
                 let parent = target.parent().ok_or(tr("Destino inválido."))?;
+                #[cfg(unix)]
                 if moving && fs::metadata(parent).map_err(describe_error)?.dev() != original.id.0 {
                     return transfer::copy(source, target, true, &mut callback);
                 }
@@ -154,6 +170,7 @@ fn describe_error(error: io::Error) -> String {
     }
 }
 
+#[cfg(unix)]
 fn sync_parent(path: &Path) -> Result<(), String> {
     let parent = path.parent().ok_or(tr("Caminho inválido."))?;
     fs::File::open(parent)
@@ -167,6 +184,7 @@ fn sync_parent(path: &Path) -> Result<(), String> {
         })
 }
 
+#[cfg(unix)]
 fn rename(source: &Path, target: &Path) -> io::Result<()> {
     renameat_with(CWD, source, CWD, target, RenameFlags::NOREPLACE).map_err(Into::into)
 }
