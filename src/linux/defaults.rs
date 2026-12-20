@@ -68,6 +68,13 @@ pub fn change(restore: bool) -> Result<String, String> {
                 &launcher(exe.to_str().ok_or(tr("Caminho inválido."))?)?,
             )
             .map_err(|e| e.to_string())?;
+            write(
+                &dirs
+                    .data_dir()
+                    .join("icons/hicolor/scalable/apps/rustfiles.svg"),
+                include_str!("../../packaging/linux/rustfiles.svg"),
+            )
+            .map_err(|e| e.to_string())?;
             let _ = Command::new("update-desktop-database").arg(apps).status();
         }
         DESKTOP.into()

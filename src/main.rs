@@ -923,6 +923,8 @@ fn main() {
                 WindowOptions {
                     #[cfg(target_os = "linux")]
                     app_id: Some("rustfiles".into()),
+                    #[cfg(target_os = "linux")]
+                    icon: crate::window_icon(),
                     window_background: WindowBackgroundAppearance::Blurred,
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
@@ -957,4 +959,11 @@ fn main() {
             .detach_and_log_err(cx);
             cx.activate(true);
         });
+}
+
+#[cfg(target_os = "linux")]
+fn window_icon() -> Option<std::sync::Arc<::image::RgbaImage>> {
+    ::image::load_from_memory(include_bytes!("../assets/rustfiles.png"))
+        .ok()
+        .map(|image| std::sync::Arc::new(image.into_rgba8()))
 }

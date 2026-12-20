@@ -126,6 +126,8 @@ impl Explorer {
         let options = WindowOptions {
             #[cfg(target_os = "linux")]
             app_id: Some("rustfiles".into()),
+            #[cfg(target_os = "linux")]
+            icon: crate::window_icon(),
             window_background: WindowBackgroundAppearance::Blurred,
             ..Default::default()
         };

@@ -17,6 +17,8 @@ export DBUS_SESSION_BUS_ADDRESS="unix:path=$profile/unused"
 test "$(xdg-mime query default inode/directory)" = before.desktop
 target/release/rustfiles --set-default
 desktop-file-validate "$XDG_DATA_HOME/applications/rustfiles.desktop"
+grep -qx "Icon=rustfiles" "$XDG_DATA_HOME/applications/rustfiles.desktop"
+cmp packaging/linux/rustfiles.svg "$XDG_DATA_HOME/icons/hicolor/scalable/apps/rustfiles.svg"
 test "$(xdg-mime query default inode/directory)" = rustfiles.desktop
 target/release/rustfiles --restore-default
 test "$(xdg-mime query default inode/directory)" = before.desktop
